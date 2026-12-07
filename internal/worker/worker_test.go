@@ -168,6 +168,24 @@ func TestRunScaleDown_StatefulSetNotFound(t *testing.T) {
 	}
 }
 
+func TestRunScaleDown_TimesOutWhenPodNeverTerminates(t *testing.T) {
+	client, ns, name := newFakeStatefulSet(0)
+	// Le pod existe toujours et rien ne le supprime (pas de reconciler) :
+	// ReadyReplicas est déjà à 0, mais l'attente de terminaison du pod
+	// doit expirer pour que le backup ne démarre pas sur un pod encore en vie.
+	_, err := client.CoreV1().Pods(ns).Create(context.Background(), &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("%s-0", name), Namespace: ns},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("impossible de créer le pod fake : %v", err)
+	}
+
+	err = RunScaleDown(client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	if err == nil {
+		t.Fatal("attendu une erreur tant que le pod n'est pas supprimé, obtenu nil")
+	}
+}
+
 // -----------------------------------------------------------------------
 // RunScaleUp
 // -----------------------------------------------------------------------

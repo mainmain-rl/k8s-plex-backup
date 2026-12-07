@@ -129,6 +129,26 @@ func WaitForPodReady(ctx context.Context, clientset kubernetes.Interface, namesp
 	})
 }
 
+// Pull (with interval and timeout) a Pod resource until it is fully terminated,
+// i.e. until it no longer exists in the cluster.
+// clientset: Kubernetes clientset
+// namespace: Namespace of the Pod
+// podName: Name of the Pod
+// interval: Interval between checks
+// timeout: Timeout for waiting for the pod to be terminated
+func WaitForPodTerminated(ctx context.Context, clientset kubernetes.Interface, namespace, podName string, interval, timeout time.Duration) error {
+	return wait.PollUntilContextTimeout(ctx, interval, timeout, true, func(ctx context.Context) (bool, error) {
+		_, err := clientset.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				return true, nil
+			}
+			return false, err
+		}
+		return false, nil
+	})
+}
+
 // Pull (with interval and timeout) a Pod resource until it's Ready trough the WaitForPodReady Func.
 // clientset: Kubernetes clientset
 // namespace: Namespace of the StatefulSet
@@ -140,6 +160,19 @@ func WaitForStatefulSetPodReady(ctx context.Context, clientset kubernetes.Interf
 	log.Printf("Waiting %s/%s StatefulSet Pod Readiness", namespace, name)
 	podName := fmt.Sprintf("%s-%d", name, ordinal)
 	return WaitForPodReady(ctx, clientset, namespace, podName, interval, timeout)
+}
+
+// Pull (with interval and timeout) a StatefulSet pod until it is fully terminated trough the WaitForPodTerminated Func.
+// clientset: Kubernetes clientset
+// namespace: Namespace of the StatefulSet
+// name: Name of the StatefulSet
+// ordinal: Ordinal of the pod to wait for termination
+// interval: Interval between checks
+// timeout: Timeout for waiting for the pod to be terminated
+func WaitForStatefulSetPodTerminated(ctx context.Context, clientset kubernetes.Interface, namespace, name string, ordinal int, interval, timeout time.Duration) error {
+	log.Printf("Waiting %s/%s StatefulSet Pod Termination", namespace, name)
+	podName := fmt.Sprintf("%s-%d", name, ordinal)
+	return WaitForPodTerminated(ctx, clientset, namespace, podName, interval, timeout)
 }
 
 // Pull (with interval and timeout) a StatefulSet resource until the ReadyReplicas match the target.
