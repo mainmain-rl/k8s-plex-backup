@@ -24,12 +24,16 @@ func RunScaleDown(kubernetesClient kubernetes.Interface, plexNamespace string, p
 	ctx := context.Background()
 	log.Printf("Starting scale down for StatefulSet %s/%s", plexNamespace, plexStatefulsetName)
 	if err := k8s.ScaleDown(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, options); err != nil {
-		fmt.Errorf("Error when ScaleDown the StatefulSet: %s", err) //nolint:all
-		return err
+		return fmt.Errorf("error when scaling down the StatefulSet: %w", err)
 	}
 	if err := k8s.WaitForStatefulSetReplicas(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 0, 2*time.Second, timeout); err != nil {
-		fmt.Errorf("Timeout waiting for StatefulSet to scale down: %s", err) //nolint:all
-		return err
+		return fmt.Errorf("timeout waiting for the StatefulSet to scale down: %w", err)
+	}
+	// ReadyReplicas == 0 does not mean the pod is gone: it is usually still
+	// terminating and its process may keep writing to the volume. Wait for
+	// the pod to be fully deleted before the backup can start safely.
+	if err := k8s.WaitForStatefulSetPodTerminated(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 0, 2*time.Second, timeout); err != nil {
+		return fmt.Errorf("timeout waiting for the StatefulSet pod to be terminated: %w", err)
 	}
 	log.Printf("StatefulSet %s/%s scaled down", plexNamespace, plexStatefulsetName)
 	return nil
@@ -44,15 +48,13 @@ func RunScaleUp(kubernetesClient kubernetes.Interface, plexNamespace string, ple
 	ctx := context.Background()
 	log.Printf("Starting scale up for StatefulSet %s/%s", plexNamespace, plexStatefulsetName)
 	if err := k8s.ScaleUp(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, options); err != nil {
-		return fmt.Errorf("Error when ScaleUp the StatefulSet: %s", err) //nolint:all
+		return fmt.Errorf("error when scaling up the StatefulSet: %w", err)
 	}
 	if err := k8s.WaitForStatefulSetReplicas(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 1, 2*time.Second, timeout); err != nil {
-		fmt.Errorf("Timeout waiting for StatefulSet to scale up: %s", err) //nolint:all
-		return err
+		return fmt.Errorf("timeout waiting for the StatefulSet to scale up: %w", err)
 	}
 	if err := k8s.WaitForStatefulSetPodReady(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 0, 2*time.Second, 10*time.Minute); err != nil {
-		fmt.Errorf("Timeout waiting for pod to become ready: %s", err) //nolint:all
-		return err
+		return fmt.Errorf("timeout waiting for the StatefulSet pod to become ready: %w", err)
 	}
 	log.Printf("StatefulSet %s/%s resource scaled up and ready", plexNamespace, plexStatefulsetName)
 	return nil
