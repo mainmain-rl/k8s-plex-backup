@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"k8s-plex-backup/internal/config"
 	"k8s-plex-backup/internal/k8s"
@@ -44,8 +47,18 @@ func run() error {
 		config.ArgoCDOption,
 	)
 
+	// ctx is cancelled on SIGTERM (Job deleted, node drained, deadline
+	// reached) or SIGINT. Catching the signal keeps the process alive long
+	// enough for the deferred scale-up to run.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+
 	defer func() {
+		// The scale-up must run even after a shutdown signal, so it gets a
+		// context that is not cancelled with ctx. Its waits are still bounded
+		// by ScaleUpTimeout.
 		if err := worker.RunScaleUp(
+			context.WithoutCancel(ctx),
 			config.KubernetesClient,
 			config.Namespace,
 			config.StatefulSetName,
@@ -57,6 +70,7 @@ func run() error {
 	}()
 
 	if err := worker.RunScaleDown(
+		ctx,
 		config.KubernetesClient,
 		config.Namespace,
 		config.StatefulSetName,
@@ -67,6 +81,7 @@ func run() error {
 	}
 
 	if err := worker.RunBackup(
+		ctx,
 		config.Namespace,
 		config.StatefulSetName,
 		config.SourceDirectory,
