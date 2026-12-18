@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -79,7 +81,7 @@ func TestTarGzDirectory_BasicAndExclusions(t *testing.T) {
 
 	destArchive := filepath.Join(tempDir, "output.tar.gz")
 
-	skipped, err := TarGzDirectory(srcDir, destArchive, "Cache", "skip.me")
+	skipped, err := TarGzDirectory(context.Background(), srcDir, destArchive, "Cache", "skip.me")
 	if err != nil {
 		t.Fatalf("TarGzDirectory a échoué de manière inattendue: %v", err)
 	}
@@ -111,7 +113,7 @@ func TestTarGzDirectory_RootNotExcluded(t *testing.T) {
 
 	destArchive := filepath.Join(tempDir, "output.tar.gz")
 
-	skipped, err := TarGzDirectory(srcDir, destArchive, "Cache")
+	skipped, err := TarGzDirectory(context.Background(), srcDir, destArchive, "Cache")
 	if err != nil {
 		t.Fatalf("TarGzDirectory a échoué: %v", err)
 	}
@@ -141,7 +143,7 @@ func TestTarGzDirectory_Symlink(t *testing.T) {
 	}
 
 	destArchive := filepath.Join(tempDir, "output.tar.gz")
-	_, err := TarGzDirectory(srcDir, destArchive)
+	_, err := TarGzDirectory(context.Background(), srcDir, destArchive)
 	if err != nil {
 		t.Fatalf("TarGzDirectory a échoué: %v", err)
 	}
@@ -182,7 +184,7 @@ func TestTarGzDirectory_PermissionDenied(t *testing.T) {
 	defer os.Chmod(unreadableFile, 0o644)
 
 	destArchive := filepath.Join(tempDir, "output.tar.gz")
-	skipped, err := TarGzDirectory(srcDir, destArchive)
+	skipped, err := TarGzDirectory(context.Background(), srcDir, destArchive)
 	if err != nil {
 		t.Fatalf("TarGzDirectory ne doit pas planter sur un refus de permission, erreur: %v", err)
 	}
@@ -198,7 +200,7 @@ func TestTarGzDirectory_InvalidDestFile(t *testing.T) {
 	mustMkdir(t, srcDir)
 
 	invalidDest := filepath.Join(tempDir, "dossier_inexistant", "out.tar.gz")
-	_, err := TarGzDirectory(srcDir, invalidDest)
+	_, err := TarGzDirectory(context.Background(), srcDir, invalidDest)
 	if err == nil {
 		t.Error("une erreur était attendue avec un dossier de destination invalide")
 	}
@@ -247,7 +249,7 @@ func TestTarGzDirectory_SuccessLeavesNoTempFile(t *testing.T) {
 	mustWriteFile(t, filepath.Join(srcDir, "a.txt"), "a")
 
 	destArchive := filepath.Join(tempDir, "out.tar.gz")
-	if _, err := TarGzDirectory(srcDir, destArchive); err != nil {
+	if _, err := TarGzDirectory(context.Background(), srcDir, destArchive); err != nil {
 		t.Fatalf("erreur inattendue: %v", err)
 	}
 	if _, err := os.Stat(destArchive); err != nil {
@@ -278,7 +280,7 @@ func TestTarGzDirectory_FailureLeavesNoArchive(t *testing.T) {
 	destDir := filepath.Join(tempDir, "dest")
 	mustMkdir(t, destDir)
 	destArchive := filepath.Join(destDir, "out.tar.gz")
-	if _, err := TarGzDirectory(srcDir, destArchive); err == nil {
+	if _, err := TarGzDirectory(context.Background(), srcDir, destArchive); err == nil {
 		t.Fatal("une erreur était attendue")
 	}
 	entries, err := os.ReadDir(destDir)
@@ -287,5 +289,21 @@ func TestTarGzDirectory_FailureLeavesNoArchive(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("aucun fichier ne doit rester après un échec, trouvé: %v", entries)
+	}
+}
+
+func TestTarGzDirectory_CancelledContext(t *testing.T) {
+	srcDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(srcDir, "file.txt"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	destArchive := filepath.Join(t.TempDir(), "backup.tar.gz")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := TarGzDirectory(ctx, srcDir, destArchive)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }

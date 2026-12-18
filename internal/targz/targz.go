@@ -3,6 +3,7 @@ package targz
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -31,14 +32,16 @@ const TempSuffix = ".tmp"
 // their paths are returned in skippedPaths so the caller can decide
 // whether that's acceptable.
 //
+// The walk stops with an error as soon as ctx is cancelled.
+//
 // The archive is first written to destFile + TempSuffix, synced to disk,
 // then atomically renamed to destFile. On error the temporary file is
 // removed and destFile is never created. Excluded entries are logged too but are not
 // added to skippedPaths, since they were left out on purpose rather than
 // because of an error.
-func TarGzDirectory(srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
+func TarGzDirectory(ctx context.Context, srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
 	tmpFile := destFile + TempSuffix
-	skippedPaths, err = writeTarGz(srcDir, tmpFile, excludeNames...)
+	skippedPaths, err = writeTarGz(ctx, srcDir, tmpFile, excludeNames...)
 	if err != nil {
 		if rmErr := os.Remove(tmpFile); rmErr != nil && !os.IsNotExist(rmErr) {
 			log.Printf("could not remove incomplete archive %s: %v", tmpFile, rmErr)
@@ -54,7 +57,7 @@ func TarGzDirectory(srcDir, destFile string, excludeNames ...string) (skippedPat
 
 // writeTarGz writes the archive to destFile and flushes it to disk. All
 // writers are closed (and their errors reported) before it returns.
-func writeTarGz(srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
+func writeTarGz(ctx context.Context, srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
 	out, err := os.Create(destFile)
 	if err != nil {
 		return nil, fmt.Errorf("error creating file %s: %w", destFile, err)
@@ -94,6 +97,11 @@ func writeTarGz(srcDir, destFile string, excludeNames ...string) (skippedPaths [
 	}
 
 	err = filepath.Walk(srcDir, func(path string, info os.FileInfo, walkErr error) error {
+		// Stop as soon as the job is asked to shut down (SIGTERM), so that
+		// the StatefulSet can be scaled back up within the grace period.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("archive aborted: %w", ctxErr)
+		}
 		if walkErr != nil {
 			if os.IsPermission(walkErr) {
 				log.Printf("skipping %s: permission denied", path)
