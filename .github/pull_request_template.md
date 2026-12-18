@@ -1,9 +1,16 @@
-<!--- If applicable, issue number goes here, e.g. GODRIVER-ABCD -->
+<!--- Link the issue this PR closes, e.g. "Closes #123". -->
+Closes #
 
 ## Summary
 
-<!--- A summary of the changes proposed by this pull request. -->
+<!--- What this pull request changes. -->
 
 ## Background & Motivation
 
-<!--- Rationale for the pull request. -->
+<!--- Why the change is needed. -->
+
+## Checklist
+
+- [ ] `pre-commit run --all-files` passes (tests, lint, format)
+- [ ] Tests added or updated for the behaviour change
+- [ ] README updated if an environment variable or user-visible behaviour changed
