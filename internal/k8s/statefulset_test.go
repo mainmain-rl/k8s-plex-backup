@@ -308,6 +308,84 @@ func TestWaitForStatefulSetPodReady_WrongOrdinalTimesOut(t *testing.T) {
 	}
 }
 
+// --- WaitForPodTerminated ---
+
+func TestWaitForPodTerminated_AlreadyGone(t *testing.T) {
+	ctx := context.Background()
+	clientset := fake.NewSimpleClientset()
+
+	err := WaitForPodTerminated(ctx, clientset, "default", "my-sts-0", 10*time.Millisecond, 100*time.Millisecond)
+	if err != nil {
+		t.Fatalf("WaitForPodTerminated returned unexpected error for a non-existent pod: %v", err)
+	}
+}
+
+func TestWaitForPodTerminated_TerminatesLater(t *testing.T) {
+	ctx := context.Background()
+	namespace, podName := "default", "my-sts-0"
+
+	pod := newFakePod(namespace, podName, corev1.PodRunning, true)
+	clientset := fake.NewSimpleClientset(pod)
+
+	// Delete the pod after a short delay, concurrently with the poll.
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		_ = clientset.CoreV1().Pods(namespace).Delete(ctx, podName, metav1.DeleteOptions{})
+	}()
+
+	err := WaitForPodTerminated(ctx, clientset, namespace, podName, 10*time.Millisecond, 2*time.Second)
+	if err != nil {
+		t.Fatalf("WaitForPodTerminated returned unexpected error: %v", err)
+	}
+}
+
+func TestWaitForPodTerminated_NeverTerminatesTimesOut(t *testing.T) {
+	ctx := context.Background()
+	namespace, podName := "default", "my-sts-0"
+
+	pod := newFakePod(namespace, podName, corev1.PodRunning, false)
+	clientset := fake.NewSimpleClientset(pod)
+
+	err := WaitForPodTerminated(ctx, clientset, namespace, podName, 10*time.Millisecond, 100*time.Millisecond)
+	if err == nil {
+		t.Fatal("expected a timeout error while the pod still exists, got nil")
+	}
+}
+
+// --- WaitForStatefulSetPodTerminated ---
+
+func TestWaitForStatefulSetPodTerminated_Success(t *testing.T) {
+	ctx := context.Background()
+	namespace, name := "default", "my-sts"
+
+	pod := newFakePod(namespace, "my-sts-2", corev1.PodRunning, false)
+	clientset := fake.NewSimpleClientset(pod)
+
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		_ = clientset.CoreV1().Pods(namespace).Delete(ctx, "my-sts-2", metav1.DeleteOptions{})
+	}()
+
+	err := WaitForStatefulSetPodTerminated(ctx, clientset, namespace, name, 2, 10*time.Millisecond, 2*time.Second)
+	if err != nil {
+		t.Fatalf("WaitForStatefulSetPodTerminated returned unexpected error: %v", err)
+	}
+}
+
+func TestWaitForStatefulSetPodTerminated_StillExistsTimesOut(t *testing.T) {
+	ctx := context.Background()
+	namespace, name := "default", "my-sts"
+
+	// The pod exists and is never deleted, so the wait must time out.
+	pod := newFakePod(namespace, "my-sts-0", corev1.PodRunning, false)
+	clientset := fake.NewSimpleClientset(pod)
+
+	err := WaitForStatefulSetPodTerminated(ctx, clientset, namespace, name, 0, 10*time.Millisecond, 100*time.Millisecond)
+	if err == nil {
+		t.Fatal("expected a timeout error for a pod that never terminates, got nil")
+	}
+}
+
 // --- WaitForStatefulSetReplicas ---
 
 func TestWaitForStatefulSetReplicas_AlreadyMatching(t *testing.T) {
