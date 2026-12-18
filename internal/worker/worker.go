@@ -40,8 +40,12 @@ func RunScaleDown(ctx context.Context, kubernetesClient kubernetes.Interface, pl
 // kubernetesClient: Kubernetes clientset
 // plexNamespace: Namespace of the StatefulSet
 // plexStatefulsetName: Name of the StatefulSet
-// timeout: Timeout for waiting for the pod to become ready
+// timeout: Overall timeout for the scale up, covering both the replicas and the pod readiness waits (SCALE_UP_TIMEOUT)
 func RunScaleUp(ctx context.Context, kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, timeout time.Duration, options k8s.GitOpsOptions) error {
+	// A single deadline bounds the whole scale up, so SCALE_UP_TIMEOUT is
+	// the maximum time spent waiting for Plex to come back.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	log.Printf("Starting scale up for StatefulSet %s/%s", plexNamespace, plexStatefulsetName)
 	if err := k8s.ScaleUp(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, options); err != nil {
 		return fmt.Errorf("Error when ScaleUp the StatefulSet: %s", err) //nolint:all
@@ -50,7 +54,7 @@ func RunScaleUp(ctx context.Context, kubernetesClient kubernetes.Interface, plex
 		fmt.Errorf("Timeout waiting for StatefulSet to scale up: %s", err) //nolint:all
 		return err
 	}
-	if err := k8s.WaitForStatefulSetPodReady(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 0, 2*time.Second, 10*time.Minute); err != nil {
+	if err := k8s.WaitForStatefulSetPodReady(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 0, 2*time.Second, timeout); err != nil {
 		fmt.Errorf("Timeout waiting for pod to become ready: %s", err) //nolint:all
 		return err
 	}
