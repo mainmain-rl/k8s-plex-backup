@@ -6,9 +6,6 @@ metadata:
 spec:
   schedule: "0 3 * * 0"
   concurrencyPolicy: Forbid
-  securityContext:
-    runAsUser: 0   # You have to verify the UID of the user running the Plex container. Adjust accordingly ('kubectl exec -n $NAMESPACE $PLEX_POD -- id').
-    runAsGroup: 0
   jobTemplate:
     spec:
       backoffLimit: 0
@@ -16,9 +13,12 @@ spec:
         spec:
           serviceAccountName: kube-plex-backup
           restartPolicy: Never
+          securityContext:
+            runAsUser: 0   # You have to verify the UID of the user running the Plex container. Adjust accordingly ('kubectl exec -n $NAMESPACE $PLEX_POD -- id').
+            runAsGroup: 0
           containers:
             - name: kube-plex-backup
-              image: ghcr.io/mainmain-rl/kube-plex-backup:latest
+              image: ghcr.io/mainmain-rl/k8s-plex-backup:latest
               env:
                 - name: PLEX_NAMESPACE
                   value: "plex"
