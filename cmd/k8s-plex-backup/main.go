@@ -11,6 +11,9 @@ import (
 	"k8s-plex-backup/internal/worker"
 )
 
+// Version is set at build time (-ldflags "-X main.Version=1.2.3").
+var Version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		log.Printf("CronJob has failed: %s", err)
@@ -27,9 +30,7 @@ func run() error {
 	if err != nil {
 		log.Fatalf("Error when loading configuration: %s", err)
 	}
-	log.Printf(
-		"Starting k8s-plex-backup",
-	)
+	log.Printf("Starting k8s-plex-backup version %s", Version)
 
 	log.Printf(
 		"Configuration:\nNamespace=%s\nStatefulSetName=%s\nSourceDirectory=%s\nDestinationDirectory=%s\nScaleDownTimeout=%s\nScaleUpTimeout=%s\nRetentionDays=%d\nFluxCDOption=%t\nArgoCDOption=%t",
