@@ -440,3 +440,31 @@ func assertNotExists(t *testing.T, path string) {
 		t.Errorf("%s aurait dû être supprimé, stat err = %v", path, err)
 	}
 }
+
+func TestCleanupBackupsByAge_UsesLocalTimeZone(t *testing.T) {
+	// Simulate a container running with TZ set to UTC+10.
+	previous := time.Local
+	time.Local = time.FixedZone("UTC+10", 10*60*60)
+	t.Cleanup(func() { time.Local = previous })
+
+	now := time.Now() // in time.Local, like RunBackup's file names
+	dir := t.TempDir()
+	// 14 days and 5 hours old: past a 14-day retention. Parsed as UTC it
+	// would look 10 hours younger (13 days 19 hours) and be kept.
+	expired := filepath.Join(dir, backupFileName(now.Add(-(14*24+5)*time.Hour)))
+	// 13 days and 5 hours old: within retention. Parsed as UTC it is still
+	// kept, but with a negative offset it would be deleted early.
+	recent := filepath.Join(dir, backupFileName(now.Add(-(13*24+5)*time.Hour)))
+	// Most recent backup, so neither of the files above is protected as "latest".
+	latest := filepath.Join(dir, backupFileName(now))
+	writeFile(t, expired, "expired")
+	writeFile(t, recent, "recent")
+	writeFile(t, latest, "latest")
+
+	if err := CleanupBackupsByAge(dir, 14); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertNotExists(t, expired)
+	assertExists(t, recent)
+	assertExists(t, latest)
+}
