@@ -3,6 +3,7 @@ package targz
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -23,10 +24,12 @@ import (
 // error are logged and skipped rather than aborting the whole archive
 // (e.g. Plex's .LocalAdminToken, only readable by its owning process) —
 // their paths are returned in skippedPaths so the caller can decide
-// whether that's acceptable. Excluded entries are logged too but are not
+// whether that's acceptable.
+//
+// The walk stops with an error as soon as ctx is cancelled. Excluded entries are logged too but are not
 // added to skippedPaths, since they were left out on purpose rather than
 // because of an error.
-func TarGzDirectory(srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
+func TarGzDirectory(ctx context.Context, srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
 	out, err := os.Create(destFile)
 	if err != nil {
 		return nil, fmt.Errorf("error creating file %s: %w", destFile, err)
@@ -59,6 +62,11 @@ func TarGzDirectory(srcDir, destFile string, excludeNames ...string) (skippedPat
 	}
 
 	err = filepath.Walk(srcDir, func(path string, info os.FileInfo, walkErr error) error {
+		// Stop as soon as the job is asked to shut down (SIGTERM), so that
+		// the StatefulSet can be scaled back up within the grace period.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("archive aborted: %w", ctxErr)
+		}
 		if walkErr != nil {
 			if os.IsPermission(walkErr) {
 				log.Printf("skipping %s: permission denied", path)
