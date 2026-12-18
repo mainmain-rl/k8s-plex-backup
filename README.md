@@ -154,7 +154,7 @@ Images: `ghcr.io/mainmain-rl/k8s-plex-backup`. Pushing a `dev-*` or `dev/*` bran
 
 ## Notes
 
-- Files that can't be read due to permission errors are skipped with a warning but you have to managed the [container rights](/manifest/example.yaml#spec.securityContext)
+- Files that can't be read due to permission errors are skipped with a warning but you have to managed the [container rights](/manifest/cronjob.yaml) (`securityContext` of the pod template)
 - The tool uses the in-cluster Kubernetes config when running inside a pod, or falls back to `~/.kube/config`
 - Timeout values can be adjusted via environment variables for different cluster sizes
 - Backup retention days can be adapt with the env variable
