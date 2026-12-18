@@ -43,4 +43,11 @@ go test ./...
 golangci-lint run --tests=false ./...
 gofumpt -l .            # must print nothing
 pre-commit run --all-files
+test/e2e/run.sh <image>   # end-to-end backup on kind (Docker + kind required)
 ```
+
+## CI and releases
+
+- `.github/workflows/tests.yaml`: unit tests (`-race`), `govulncheck`, Docker build + e2e on kind. `pre-commit.yaml`: format, lint, kubeconform.
+- `release-please.yaml` + `release.yaml`: releases come from Conventional Commits; never bump versions or edit `CHANGELOG.md` / `.release-please-manifest.json` by hand.
+- Actions in workflows that can write packages are pinned by commit SHA.

@@ -5,7 +5,8 @@
 
 ![logo](./assets/images/logo.jpeg)
 
-[![Build and Push on TAG](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/build_and_push.yaml/badge.svg)](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/build_and_push.yaml)
+[![Tests](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/tests.yaml/badge.svg?branch=main)](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/tests.yaml)
+[![Release](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/release.yaml/badge.svg)](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/release.yaml)
 [![Pre-commit Checks](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/pre-commit.yaml/badge.svg?branch=main)](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/pre-commit.yaml)
 [![Dependabot Updates](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/dependabot/dependabot-updates/badge.svg?branch=main)](https://github.com/mainmain-rl/k8s-plex-backup/actions/workflows/dependabot/dependabot-updates)
 
@@ -140,6 +141,16 @@ sequenceDiagram
 - **Clean layering**: `targz` and `k8s/client` are leaf packages with no internal dependencies.
 - **Worker as hub**: `worker.go` is the central orchestrator that bridges Kubernetes operations and file archiving.
 - **Config dependency**: `config.go` depends on `k8s.go` only for `BuildClientset()`, keeping configuration loading separate from Kubernetes business logic.
+
+## Releases
+
+Releases are automated with [Release Please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org/):
+
+1. Every push to `main` updates a release PR (next version + `CHANGELOG.md`).
+2. Merging that PR starts the [Release workflow](.github/workflows/release.yaml): unit tests, a release candidate image `X.Y.Z-rc.N` (Trivy scan, SBOM, provenance), an end-to-end backup on a kind cluster for amd64 and arm64, and a GitHub pre-release.
+3. After a manual approval on the `production` environment, the **same image digest** is tagged `X.Y.Z`, `X.Y` and `latest`, and the `vX.Y.Z` GitHub Release is created.
+
+Images: `ghcr.io/mainmain-rl/k8s-plex-backup`. Pushing a `dev-*` or `dev/*` branch publishes a test image tagged with the branch name.
 
 ## Contributing
 

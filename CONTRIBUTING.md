@@ -49,6 +49,17 @@ This really scales your Plex StatefulSet down and up: use a test cluster or a mo
 4. Make sure `pre-commit run --all-files` passes.
 5. Update the README when you add or change an environment variable or a behaviour users can see.
 
+## Checks on pull requests
+
+Besides pre-commit, the [Tests workflow](.github/workflows/tests.yaml) runs the unit tests with `-race`, `govulncheck`, and an end-to-end backup on a kind cluster. You can run the end-to-end test locally (needs Docker and [kind](https://kind.sigs.k8s.io/)):
+
+```bash
+docker build -t k8s-plex-backup:dev .
+test/e2e/run.sh k8s-plex-backup:dev
+```
+
 ## Releases
 
-Images are published to `ghcr.io/mainmain-rl/k8s-plex-backup` when a `vX.Y.Z` tag is pushed. Pushing a `dev-*` or `dev/*` branch publishes a test image tagged with the branch name.
+Releases are automated with Release Please: commit messages decide the next version (`fix` → patch, `feat` → minor, `!` or `BREAKING CHANGE` → major) and the changelog, so please follow Conventional Commits. Maintainers merge the release PR, then approve the promotion of the tested image. See the "Releases" section of the README.
+
+Pushing a `dev-*` or `dev/*` branch publishes a test image tagged with the branch name.
