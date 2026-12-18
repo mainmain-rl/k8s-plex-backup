@@ -118,8 +118,11 @@ func CleanupBackupsByAge(destinationDirectory string, retentionDays int) error {
 			dateStr := strings.TrimPrefix(fileName, "plex_backup_")
 			dateStr = strings.TrimSuffix(dateStr, ".tar.gz")
 
-			// 3. Parse the extracted string back into a Go time object
-			fileTime, err := time.Parse(timeFormat, dateStr)
+			// 3. Parse the extracted string back into a Go time object.
+			// RunBackup names files with the local time, so they must be
+			// parsed in the same location (time.Parse would assume UTC and
+			// shift the age by the UTC offset when TZ is set).
+			fileTime, err := time.ParseInLocation(timeFormat, dateStr, time.Local)
 			if err != nil {
 				log.Printf("Warning: could not parse date from filename %s: %v\n", fileName, err)
 				continue
