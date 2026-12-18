@@ -47,11 +47,6 @@ func LoadConfig() (Config, error) {
 		return cfg, err
 	}
 
-	cfg.KubernetesClient, err = k8s.BuildClientset()
-	if err != nil {
-		return cfg, err
-	}
-
 	if cfg.SourceDirectory, err = requireEnv("SOURCE_DIRECTORY"); err != nil {
 		return cfg, err
 	}
@@ -79,6 +74,13 @@ func LoadConfig() (Config, error) {
 	}
 
 	cfg.ArgoCDOption, err = getBoolOrDefault("ARGOCD_OPTION", false)
+	if err != nil {
+		return cfg, err
+	}
+
+	// Build the client last, so that an invalid or missing variable is
+	// reported as such rather than hidden behind a kubeconfig error.
+	cfg.KubernetesClient, err = k8s.BuildClientset()
 	if err != nil {
 		return cfg, err
 	}
@@ -136,8 +138,9 @@ func getIntOrDefault(key string, def int) (int, error) {
 	if v == "" {
 		return def, nil
 	}
-	var i int
-	_, err := fmt.Sscanf(v, "%d", &i)
+	// strconv.Atoi rejects trailing garbage such as "14abc", which
+	// fmt.Sscanf would silently accept as 14.
+	i, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil {
 		return 0, fmt.Errorf("invalid integer for %s: %w", key, err)
 	}

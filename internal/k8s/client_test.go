@@ -168,3 +168,19 @@ func TestBuildClientsetErrorHandling(t *testing.T) {
 		t.Logf("Got expected error: %v", err)
 	}
 }
+
+func TestBuildClientset_InClusterErrorIsReturned(t *testing.T) {
+	// KUBERNETES_SERVICE_HOST is set but the rest of the in-cluster
+	// environment (port, service account token) is missing.
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("BuildClientset must return an error, not panic: %v", r)
+		}
+	}()
+	if _, err := BuildClientset(); err == nil {
+		t.Fatal("expected an error when the in-cluster config is incomplete, got nil")
+	}
+}

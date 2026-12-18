@@ -20,7 +20,7 @@ func BuildClientset() (*kubernetes.Clientset, error) {
 	if isInCluster {
 		config, err := rest.InClusterConfig()
 		if err != nil {
-			panic(err.Error())
+			return nil, fmt.Errorf("Error when loading in-cluster config: %w", err) //nolint:all
 		}
 		return kubernetes.NewForConfig(config)
 	} else {
