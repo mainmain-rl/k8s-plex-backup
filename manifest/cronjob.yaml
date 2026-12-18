@@ -16,6 +16,9 @@ spec:
         spec:
           serviceAccountName: kube-plex-backup
           restartPolicy: Never
+          # On SIGTERM the job aborts the archive and scales Plex back up before exiting.
+          # Leave enough time for that (default is 30s).
+          terminationGracePeriodSeconds: 120
           containers:
             - name: kube-plex-backup
               image: ghcr.io/mainmain-rl/kube-plex-backup:latest
