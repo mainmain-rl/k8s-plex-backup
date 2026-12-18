@@ -52,6 +52,18 @@ func run() error {
 	// enough for the deferred scale-up to run.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	// Remember the GitOps annotations the user may have set before the
+	// backup, so that scale-up restores them instead of removing them.
+	gitOpsOptions, err := k8s.CaptureGitOpsAnnotations(
+		ctx,
+		config.KubernetesClient,
+		config.Namespace,
+		config.StatefulSetName,
+		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+	)
+	if err != nil {
+		return fmt.Errorf("Error when reading the StatefulSet annotations : %w", err) //nolint:all
+	}
 
 	defer func() {
 		// The scale-up must run even after a shutdown signal, so it gets a
@@ -63,7 +75,7 @@ func run() error {
 			config.Namespace,
 			config.StatefulSetName,
 			config.ScaleUpTimeout,
-			k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+			gitOpsOptions,
 		); err != nil {
 			log.Printf("Error during scale-up : %s", err)
 		}
@@ -75,7 +87,7 @@ func run() error {
 		config.Namespace,
 		config.StatefulSetName,
 		config.ScaleDownTimeout,
-		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+		gitOpsOptions,
 	); err != nil {
 		return fmt.Errorf("Error during scale-down : %w", err) //nolint:all
 	}

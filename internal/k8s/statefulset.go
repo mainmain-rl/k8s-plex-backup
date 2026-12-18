@@ -24,6 +24,46 @@ const (
 type GitOpsOptions struct {
 	FluxCD bool
 	ArgoCD bool
+	// PreviousAnnotations holds the values the GitOps annotations had before
+	// the scale down (a missing key means the annotation was not set).
+	// ScaleUp restores these values instead of always removing the
+	// annotations. Fill it with CaptureGitOpsAnnotations.
+	PreviousAnnotations map[string]string
+}
+
+// CaptureGitOpsAnnotations reads the StatefulSet and returns a copy of
+// options whose PreviousAnnotations holds the current values of the enabled
+// GitOps annotations. Call it before ScaleDown so ScaleUp can put them back.
+// clientset: Kubernetes clientset
+// namespace: Namespace of the StatefulSet
+// name: Name of the StatefulSet
+func CaptureGitOpsAnnotations(ctx context.Context, clientset kubernetes.Interface, namespace, name string, options GitOpsOptions) (GitOpsOptions, error) {
+	options.PreviousAnnotations = map[string]string{}
+	if !options.FluxCD && !options.ArgoCD {
+		return options, nil
+	}
+	sts, err := clientset.AppsV1().StatefulSets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return options, fmt.Errorf("failed to read annotations of statefulset %s/%s: %w", namespace, name, err)
+	}
+	for _, key := range options.annotationKeys() {
+		if v, ok := sts.Annotations[key]; ok {
+			options.PreviousAnnotations[key] = v
+		}
+	}
+	return options, nil
+}
+
+// annotationKeys returns the GitOps annotations managed with these options.
+func (o GitOpsOptions) annotationKeys() []string {
+	var keys []string
+	if o.FluxCD {
+		keys = append(keys, fluxCDReconcileAnnotation)
+	}
+	if o.ArgoCD {
+		keys = append(keys, argoCDSkipReconcileAnnotation)
+	}
+	return keys
 }
 
 // Func allow to scale down a StatefulSet with his namespace and name.
@@ -64,11 +104,15 @@ func ScaleDown(ctx context.Context, clientset kubernetes.Interface, namespace, n
 func ScaleUp(ctx context.Context, clientset kubernetes.Interface, namespace, name string, options GitOpsOptions) error {
 	log.Printf("Trying to scale up %s/%s", namespace, name)
 	annotations := map[string]interface{}{}
-	if options.FluxCD {
-		annotations[fluxCDReconcileAnnotation] = nil
-	}
-	if options.ArgoCD {
-		annotations[argoCDSkipReconcileAnnotation] = nil
+	for _, key := range options.annotationKeys() {
+		// Put back the value the user had set before the backup, or
+		// remove the annotation if there was none (nil deletes the key
+		// in a JSON merge patch).
+		if previous, ok := options.PreviousAnnotations[key]; ok {
+			annotations[key] = previous
+		} else {
+			annotations[key] = nil
+		}
 	}
 	patch, err := scalePatch(1, annotations)
 	if err != nil {

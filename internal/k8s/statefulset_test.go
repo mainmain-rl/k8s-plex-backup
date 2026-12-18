@@ -384,3 +384,68 @@ func errUnwrapAll(err error) error {
 	}
 	return err
 }
+
+func TestScaleUp_RestoresPreexistingGitOpsAnnotations(t *testing.T) {
+	ctx := context.Background()
+	namespace, name := "default", "my-sts"
+	sts := newFakeStatefulSet(namespace, name, 1, 1)
+	// The user had paused Flux on purpose before the backup; Argo CD was not set.
+	sts.Annotations = map[string]string{fluxCDReconcileAnnotation: "disabled"}
+	clientset := fake.NewSimpleClientset(sts)
+
+	options, err := CaptureGitOpsAnnotations(ctx, clientset, namespace, name, GitOpsOptions{FluxCD: true, ArgoCD: true})
+	if err != nil {
+		t.Fatalf("CaptureGitOpsAnnotations returned unexpected error: %v", err)
+	}
+	if err := ScaleDown(ctx, clientset, namespace, name, options); err != nil {
+		t.Fatalf("ScaleDown returned unexpected error: %v", err)
+	}
+	if err := ScaleUp(ctx, clientset, namespace, name, options); err != nil {
+		t.Fatalf("ScaleUp returned unexpected error: %v", err)
+	}
+
+	updated, err := clientset.AppsV1().StatefulSets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("failed to get statefulset: %v", err)
+	}
+	if got, ok := updated.Annotations[fluxCDReconcileAnnotation]; !ok || got != "disabled" {
+		t.Errorf("expected the user's Flux annotation to be restored to %q, got %q (present=%t)", "disabled", got, ok)
+	}
+	if _, ok := updated.Annotations[argoCDSkipReconcileAnnotation]; ok {
+		t.Errorf("expected Argo CD annotation to be removed since it was not set before")
+	}
+}
+
+func TestCaptureGitOpsAnnotations(t *testing.T) {
+	ctx := context.Background()
+	namespace, name := "default", "my-sts"
+	sts := newFakeStatefulSet(namespace, name, 1, 1)
+	sts.Annotations = map[string]string{argoCDSkipReconcileAnnotation: "true", "example.com/other": "x"}
+	clientset := fake.NewSimpleClientset(sts)
+
+	t.Run("only enabled annotations are captured", func(t *testing.T) {
+		got, err := CaptureGitOpsAnnotations(ctx, clientset, namespace, name, GitOpsOptions{FluxCD: true, ArgoCD: true})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got.PreviousAnnotations) != 1 || got.PreviousAnnotations[argoCDSkipReconcileAnnotation] != "true" {
+			t.Errorf("unexpected PreviousAnnotations: %v", got.PreviousAnnotations)
+		}
+	})
+
+	t.Run("no API call when no option is enabled", func(t *testing.T) {
+		got, err := CaptureGitOpsAnnotations(ctx, fake.NewSimpleClientset(), namespace, "does-not-exist", GitOpsOptions{})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got.PreviousAnnotations) != 0 {
+			t.Errorf("expected no annotations, got %v", got.PreviousAnnotations)
+		}
+	})
+
+	t.Run("error when the statefulset does not exist", func(t *testing.T) {
+		if _, err := CaptureGitOpsAnnotations(ctx, fake.NewSimpleClientset(), namespace, "does-not-exist", GitOpsOptions{FluxCD: true}); err == nil {
+			t.Fatal("expected an error, got nil")
+		}
+	})
+}
