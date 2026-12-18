@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -43,11 +44,20 @@ func run() error {
 		config.ArgoCDOption,
 	)
 
+	// Remember the replica count so that it is restored as is after the
+	// backup (and Plex is not started if it was intentionally stopped).
+	originalReplicas, err := k8s.GetReplicas(context.Background(), config.KubernetesClient, config.Namespace, config.StatefulSetName)
+	if err != nil {
+		return fmt.Errorf("Error when reading the StatefulSet : %w", err) //nolint:all
+	}
+	log.Printf("StatefulSet %s/%s has %d replica(s) before the backup", config.Namespace, config.StatefulSetName, originalReplicas)
+
 	defer func() {
 		if err := worker.RunScaleUp(
 			config.KubernetesClient,
 			config.Namespace,
 			config.StatefulSetName,
+			originalReplicas,
 			config.ScaleUpTimeout,
 			k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
 		); err != nil {

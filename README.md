@@ -18,7 +18,7 @@ This tool performs a zero-downtime backup of a Plex StatefulSet by:
 1. [Scaling down](/internal/worker/worker.go#RunScaleDown) the StatefulSet to 0 replicas
 2. Creating a compressed [tar.gz archive](/internal/worker/worker.go#RunBackup) of the Plex data directory
 3. [Cleanup the backups](/internal/worker/worker.go#CleanupBackupsByAge) older than the RETENTION_DAYS env variable
-4. [Scaling back up](/internal/worker/worker.go#RunScaleUp) to 1 replica (def func to avoid service restart issues)
+4. [Scaling back up](/internal/worker/worker.go#RunScaleUp) to the replica count it had before the backup (def func to avoid service restart issues). A StatefulSet that was already stopped stays stopped
 
 ## Requirements
 
@@ -61,7 +61,7 @@ export DESTINATION_DIRECTORY=/backups
 
 1. **Scale Down**: The StatefulSet is scaled to 0 replicas, stopping the Plex service
 2. **Backup**: A compressed tar.gz archive is created of the source directory with timestamp naming (e.g., `plex_backup_20240101_150405.tar.gz`)
-3. **Scale Up**: The StatefulSet is restored to 1 replica, resuming the Plex service
+3. **Scale Up**: The StatefulSet is restored to its original replica count, resuming the Plex service (it stays at 0 if Plex was stopped before the backup)
 
 ## Architecture
 

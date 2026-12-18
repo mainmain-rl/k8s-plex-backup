@@ -35,18 +35,24 @@ func RunScaleDown(kubernetesClient kubernetes.Interface, plexNamespace string, p
 	return nil
 }
 
-// RunScaleUp scales up the StatefulSet and waits for the pod to become ready.
+// RunScaleUp restores the StatefulSet to its original replica count and waits for the pod to become ready.
 // kubernetesClient: Kubernetes clientset
 // plexNamespace: Namespace of the StatefulSet
 // plexStatefulsetName: Name of the StatefulSet
+// replicas: Replica count read before the scale down. With 0 (Plex was already
+// stopped), only the GitOps annotations are restored and Plex is left stopped.
 // timeout: Timeout for waiting for the pod to become ready
-func RunScaleUp(kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, timeout time.Duration, options k8s.GitOpsOptions) error {
+func RunScaleUp(kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, replicas int32, timeout time.Duration, options k8s.GitOpsOptions) error {
 	ctx := context.Background()
 	log.Printf("Starting scale up for StatefulSet %s/%s", plexNamespace, plexStatefulsetName)
-	if err := k8s.ScaleUp(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, options); err != nil {
+	if err := k8s.ScaleUp(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, replicas, options); err != nil {
 		return fmt.Errorf("Error when ScaleUp the StatefulSet: %s", err) //nolint:all
 	}
-	if err := k8s.WaitForStatefulSetReplicas(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 1, 2*time.Second, timeout); err != nil {
+	if replicas == 0 {
+		log.Printf("StatefulSet %s/%s was stopped before the backup, leaving it at 0 replicas", plexNamespace, plexStatefulsetName)
+		return nil
+	}
+	if err := k8s.WaitForStatefulSetReplicas(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, replicas, 2*time.Second, timeout); err != nil {
 		fmt.Errorf("Timeout waiting for StatefulSet to scale up: %s", err) //nolint:all
 		return err
 	}
