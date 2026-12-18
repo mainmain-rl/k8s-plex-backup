@@ -52,6 +52,13 @@ func run() error {
 	// enough for the deferred scale-up to run.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	// Remember the replica count so that it is restored as is after the
+	// backup (and Plex is not started if it was intentionally stopped).
+	originalReplicas, err := k8s.GetReplicas(ctx, config.KubernetesClient, config.Namespace, config.StatefulSetName)
+	if err != nil {
+		return fmt.Errorf("Error when reading the StatefulSet : %w", err) //nolint:all
+	}
+	log.Printf("StatefulSet %s/%s has %d replica(s) before the backup", config.Namespace, config.StatefulSetName, originalReplicas)
 
 	defer func() {
 		// The scale-up must run even after a shutdown signal, so it gets a
@@ -62,6 +69,7 @@ func run() error {
 			config.KubernetesClient,
 			config.Namespace,
 			config.StatefulSetName,
+			originalReplicas,
 			config.ScaleUpTimeout,
 			k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
 		); err != nil {
