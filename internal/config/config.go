@@ -146,6 +146,8 @@ func getIntOrDefault(key string, def int) (int, error) {
 
 // getListItemOrDefault retrieves a list of strings from an environment variable, or returns a default list if the variable is not set.
 // The environment variable should contain a comma-separated list of values.
+// Spaces around each item are trimmed and empty items are dropped, so
+// "Cache, Codecs ,,Crash Reports" gives ["Cache", "Codecs", "Crash Reports"].
 // key: The name of the environment variable to retrieve.
 // def: The default list of strings to return if the environment variable is not set.
 // Returns the parsed list of strings or the default list, and an error if parsing fails.
@@ -154,5 +156,14 @@ func getListItemOrDefault(key string, def []string) ([]string, error) {
 	if v == "" {
 		return def, nil
 	}
-	return strings.Split(v, ","), nil
+	var items []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("invalid list for %s: no item found in %q", key, v)
+	}
+	return items, nil
 }
