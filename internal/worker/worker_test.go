@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -138,7 +139,7 @@ func TestRunScaleDown_ScalesToZero(t *testing.T) {
 	stop := startFakeReconciler(t, client, ns, name)
 	defer stop()
 
-	if err := RunScaleDown(client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
+	if err := RunScaleDown(context.Background(), client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
 		t.Fatalf("RunScaleDown a renvoyé une erreur inattendue : %v", err)
 	}
 
@@ -155,7 +156,7 @@ func TestRunScaleDown_TimesOutWhenReplicasNeverDrop(t *testing.T) {
 	client, ns, name := newFakeStatefulSet(1)
 	// Pas de reconciler ici : le status ne convergera jamais vers 0,
 	// donc l'attente doit finir par expirer.
-	err := RunScaleDown(client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	err := RunScaleDown(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur quand les replicas ne redescendent jamais à 0, obtenu nil")
 	}
@@ -163,7 +164,7 @@ func TestRunScaleDown_TimesOutWhenReplicasNeverDrop(t *testing.T) {
 
 func TestRunScaleDown_StatefulSetNotFound(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	if err := RunScaleDown(client, "plex-ns", "does-not-exist", time.Second, k8s.GitOpsOptions{}); err == nil {
+	if err := RunScaleDown(context.Background(), client, "plex-ns", "does-not-exist", time.Second, k8s.GitOpsOptions{}); err == nil {
 		t.Fatal("attendu une erreur quand le StatefulSet n'existe pas")
 	}
 }
@@ -177,7 +178,7 @@ func TestRunScaleUp_ScalesToOneAndWaitsForPodReady(t *testing.T) {
 	stop := startFakeReconciler(t, client, ns, name)
 	defer stop()
 
-	if err := RunScaleUp(client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
+	if err := RunScaleUp(context.Background(), client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
 		t.Fatalf("RunScaleUp a renvoyé une erreur inattendue : %v", err)
 	}
 
@@ -194,7 +195,7 @@ func TestRunScaleUp_TimesOutWhenReplicasNeverRise(t *testing.T) {
 	client, ns, name := newFakeStatefulSet(0)
 	// L'attente sur les replicas échouera avant même d'atteindre l'attente
 	// de pod ready ; les deux sont bornées par `timeout`.
-	err := RunScaleUp(client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	err := RunScaleUp(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur quand les replicas ne montent jamais à 1, obtenu nil")
 	}
@@ -202,7 +203,7 @@ func TestRunScaleUp_TimesOutWhenReplicasNeverRise(t *testing.T) {
 
 func TestRunScaleUp_StatefulSetNotFound(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	if err := RunScaleUp(client, "plex-ns", "does-not-exist", time.Second, k8s.GitOpsOptions{}); err == nil {
+	if err := RunScaleUp(context.Background(), client, "plex-ns", "does-not-exist", time.Second, k8s.GitOpsOptions{}); err == nil {
 		t.Fatal("attendu une erreur quand le StatefulSet n'existe pas")
 	}
 }
@@ -220,7 +221,7 @@ func TestRunBackup_CreatesArchiveWithSourceContents(t *testing.T) {
 	writeFile(t, filepath.Join(srcDir, "config.xml"), "<config/>")
 	writeFile(t, filepath.Join(srcDir, "sub", "data.db"), "fake-db-bytes")
 
-	if err := RunBackup("plex-ns", "plex", srcDir, destDir, nil); err != nil {
+	if err := RunBackup(context.Background(), "plex-ns", "plex", srcDir, destDir, nil); err != nil {
 		t.Fatalf("RunBackup a renvoyé une erreur inattendue : %v", err)
 	}
 
@@ -252,7 +253,7 @@ func TestRunBackup_ExcludesSpecifiedDirectories(t *testing.T) {
 
 	excluded := []string{"Cache", "Codecs"}
 
-	if err := RunBackup("plex-ns", "plex", srcDir, destDir, excluded); err != nil {
+	if err := RunBackup(context.Background(), "plex-ns", "plex", srcDir, destDir, excluded); err != nil {
 		t.Fatalf("RunBackup a renvoyé une erreur inattendue : %v", err)
 	}
 
@@ -274,7 +275,7 @@ func TestRunBackup_ReturnsErrorForMissingSourceDirectory(t *testing.T) {
 	destDir := t.TempDir()
 	missingSrc := filepath.Join(destDir, "does-not-exist")
 
-	if err := RunBackup("plex-ns", "plex", missingSrc, destDir, nil); err == nil {
+	if err := RunBackup(context.Background(), "plex-ns", "plex", missingSrc, destDir, nil); err == nil {
 		t.Fatal("attendu une erreur quand le répertoire source n'existe pas")
 	}
 }
@@ -446,11 +447,38 @@ func TestRunScaleUp_PodReadinessWaitHonoursTimeout(t *testing.T) {
 	client, ns, name := newFakeStatefulSet(1)
 
 	start := time.Now()
-	err := RunScaleUp(client, ns, name, 500*time.Millisecond, k8s.GitOpsOptions{})
+	err := RunScaleUp(context.Background(), client, ns, name, 500*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("expected an error when the pod never becomes ready, got nil")
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("RunScaleUp should give up after SCALE_UP_TIMEOUT, took %s", elapsed)
+	}
+}
+
+func TestRunBackup_AbortsWhenContextCancelled(t *testing.T) {
+	srcDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(srcDir, "Preferences.xml"), []byte("<xml/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := RunBackup(ctx, "plex-ns", "plex", srcDir, t.TempDir(), nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestRunScaleUp_WorksWithContextDetachedFromCancelledParent(t *testing.T) {
+	client, ns, name := newFakeStatefulSet(0)
+	stop := startFakeReconciler(t, client, ns, name)
+	defer stop()
+
+	parent, cancel := context.WithCancel(context.Background())
+	cancel() // simulates SIGTERM received during the backup
+
+	if err := RunScaleUp(context.WithoutCancel(parent), client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
+		t.Fatalf("scale-up should still succeed after the parent context is cancelled: %v", err)
 	}
 }
