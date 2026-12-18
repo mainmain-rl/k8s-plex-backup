@@ -38,7 +38,7 @@ Set these environment variables:
 | `DESTINATION_DIRECTORY` | Directory where backup archives will be stored | Required |
 | `SCALE_DOWN_TIMEOUT` | Timeout for scaling down StatefulSet | 5m |
 | `SCALE_UP_TIMEOUT` | Timeout for scaling up StatefulSet | 10m |
-| `RETENTION_DAYS` | Number of days for Cleanup Backup | 14 |
+| `RETENTION_DAYS` | Number of days for Cleanup Backup (at least 1, the most recent backup is always kept) | 14 |
 | `PLEX_EXCLUDED_DIRS` | Excluded Directories or Files for the backup | ["Cache", "Codecs", "Crash Reports"] |
 | `FLUXCD_OPTION` | Set the Flux reconciliation annotation while Plex is scaled down | false |
 | `ARGOCD_OPTION` | Set the Argo CD skip-reconcile annotation while Plex is scaled down | false |
