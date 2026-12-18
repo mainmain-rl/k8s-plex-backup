@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"k8s-plex-backup/internal/config"
 	"k8s-plex-backup/internal/k8s"
@@ -45,16 +47,25 @@ func run() error {
 		config.ArgoCDOption,
 	)
 
+	// ctx is cancelled on SIGTERM (Job deleted, node drained, deadline
+	// reached) or SIGINT. Catching the signal keeps the process alive long
+	// enough for the deferred scale-up to run.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
 	// Remember the replica count so that it is restored as is after the
 	// backup (and Plex is not started if it was intentionally stopped).
-	originalReplicas, err := k8s.GetReplicas(context.Background(), config.KubernetesClient, config.Namespace, config.StatefulSetName)
+	originalReplicas, err := k8s.GetReplicas(ctx, config.KubernetesClient, config.Namespace, config.StatefulSetName)
 	if err != nil {
 		return fmt.Errorf("Error when reading the StatefulSet : %w", err) //nolint:all
 	}
 	log.Printf("StatefulSet %s/%s has %d replica(s) before the backup", config.Namespace, config.StatefulSetName, originalReplicas)
 
 	defer func() {
+		// The scale-up must run even after a shutdown signal, so it gets a
+		// context that is not cancelled with ctx. Its waits are still bounded
+		// by ScaleUpTimeout.
 		if err := worker.RunScaleUp(
+			context.WithoutCancel(ctx),
 			config.KubernetesClient,
 			config.Namespace,
 			config.StatefulSetName,
@@ -67,6 +78,7 @@ func run() error {
 	}()
 
 	if err := worker.RunScaleDown(
+		ctx,
 		config.KubernetesClient,
 		config.Namespace,
 		config.StatefulSetName,
@@ -77,6 +89,7 @@ func run() error {
 	}
 
 	if err := worker.RunBackup(
+		ctx,
 		config.Namespace,
 		config.StatefulSetName,
 		config.SourceDirectory,
