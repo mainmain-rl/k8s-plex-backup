@@ -63,6 +63,10 @@ export DESTINATION_DIRECTORY=/backups
 2. **Backup**: A compressed tar.gz archive is created of the source directory with timestamp naming (e.g., `plex_backup_20240101_150405.tar.gz`)
 3. **Scale Up**: The StatefulSet is restored to 1 replica, resuming the Plex service
 
+## Restore
+
+See [docs/restore.md](docs/restore.md) for a step-by-step restore procedure.
+
 ## Architecture
 
 ### Package-Level Interconnection Diagram
