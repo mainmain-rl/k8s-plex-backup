@@ -16,12 +16,12 @@ import (
 )
 
 // RunScaleDown scales down the StatefulSet and waits for the pod to be terminated.
+// ctx: cancelled when the job receives SIGTERM/SIGINT
 // kubernetesClient: Kubernetes clientset
 // plexNamespace: Namespace of the StatefulSet
 // plexStatefulsetName: Name of the StatefulSet
 // timeout: Timeout for waiting for the pod to be terminated
-func RunScaleDown(kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, timeout time.Duration, options k8s.GitOpsOptions) error {
-	ctx := context.Background()
+func RunScaleDown(ctx context.Context, kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, timeout time.Duration, options k8s.GitOpsOptions) error {
 	log.Printf("Starting scale down for StatefulSet %s/%s", plexNamespace, plexStatefulsetName)
 	if err := k8s.ScaleDown(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, options); err != nil {
 		fmt.Errorf("Error when ScaleDown the StatefulSet: %s", err) //nolint:all
@@ -36,12 +36,12 @@ func RunScaleDown(kubernetesClient kubernetes.Interface, plexNamespace string, p
 }
 
 // RunScaleUp scales up the StatefulSet and waits for the pod to become ready.
+// ctx: should not be cancelled by the shutdown signal, so Plex is always restored
 // kubernetesClient: Kubernetes clientset
 // plexNamespace: Namespace of the StatefulSet
 // plexStatefulsetName: Name of the StatefulSet
 // timeout: Timeout for waiting for the pod to become ready
-func RunScaleUp(kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, timeout time.Duration, options k8s.GitOpsOptions) error {
-	ctx := context.Background()
+func RunScaleUp(ctx context.Context, kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, timeout time.Duration, options k8s.GitOpsOptions) error {
 	log.Printf("Starting scale up for StatefulSet %s/%s", plexNamespace, plexStatefulsetName)
 	if err := k8s.ScaleUp(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, options); err != nil {
 		return fmt.Errorf("Error when ScaleUp the StatefulSet: %s", err) //nolint:all
@@ -59,13 +59,14 @@ func RunScaleUp(kubernetesClient kubernetes.Interface, plexNamespace string, ple
 }
 
 // RunBackup creates a tar.gz archive of the sourceDirectory and saves it to destinationArchive.
+// The archive is aborted as soon as ctx is cancelled.
 // Subdirectories listed in plexExcludedDirs (Cache, Codecs, Crash Reports)
 // are left out of the archive since they're regenerable/transient data.
 // plexNamespace: Namespace of the StatefulSet
 // plexStatefulsetName: Name of the StatefulSet
 // sourceDirectory: Directory to be archived
 // destinationDirectory: Destination directory for the archive
-func RunBackup(plexNamespace string, plexStatefulsetName string, sourceDirectory string, destinationDirectory string, plexExcludedDirs []string) error {
+func RunBackup(ctx context.Context, plexNamespace string, plexStatefulsetName string, sourceDirectory string, destinationDirectory string, plexExcludedDirs []string) error {
 	plexBackupFileName := fmt.Sprintf("plex_backup_%s.tar.gz", time.Now().Format("20060102_150405"))
 	log.Printf(
 		"Starting backup %s for StafulSet %s/%s",
@@ -74,7 +75,7 @@ func RunBackup(plexNamespace string, plexStatefulsetName string, sourceDirectory
 
 	PathAndFullFileName := filepath.Join(destinationDirectory, plexBackupFileName)
 
-	skipped, err := targz.TarGzDirectory(sourceDirectory, PathAndFullFileName, plexExcludedDirs...)
+	skipped, err := targz.TarGzDirectory(ctx, sourceDirectory, PathAndFullFileName, plexExcludedDirs...)
 	if err != nil {
 		return fmt.Errorf("error when creating the archive: %w", err) //nolint:errcheck
 	}
