@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -43,13 +44,26 @@ func run() error {
 		config.ArgoCDOption,
 	)
 
+	// Remember the GitOps annotations the user may have set before the
+	// backup, so that scale-up restores them instead of removing them.
+	gitOpsOptions, err := k8s.CaptureGitOpsAnnotations(
+		context.Background(),
+		config.KubernetesClient,
+		config.Namespace,
+		config.StatefulSetName,
+		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+	)
+	if err != nil {
+		return fmt.Errorf("Error when reading the StatefulSet annotations : %w", err) //nolint:all
+	}
+
 	defer func() {
 		if err := worker.RunScaleUp(
 			config.KubernetesClient,
 			config.Namespace,
 			config.StatefulSetName,
 			config.ScaleUpTimeout,
-			k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+			gitOpsOptions,
 		); err != nil {
 			log.Printf("Error during scale-up : %s", err)
 		}
@@ -60,7 +74,7 @@ func run() error {
 		config.Namespace,
 		config.StatefulSetName,
 		config.ScaleDownTimeout,
-		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+		gitOpsOptions,
 	); err != nil {
 		return fmt.Errorf("Error during scale-down : %w", err) //nolint:all
 	}
