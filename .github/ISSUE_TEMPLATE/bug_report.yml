@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Job logs
+      description: Output of `kubectl logs job/<job-name>` (remove anything sensitive).
+      render: text
+  - type: textarea
+    id: manifest
+    attributes:
+      label: CronJob manifest / environment variables
+      description: The relevant part of your CronJob (without secrets).
+      render: yaml
+  - type: input
+    id: version
+    attributes:
+      label: Image tag or version
+      placeholder: ghcr.io/mainmain-rl/k8s-plex-backup:1.2.3
+  - type: input
+    id: platform
+    attributes:
+      label: Kubernetes version and distribution
+      placeholder: k3s v1.31, Talos 1.8, ...
+  - type: dropdown
+    id: gitops
+    attributes:
+      label: GitOps tool managing Plex
+      options:
+        - None
+        - Flux CD
+        - Argo CD
+        - Other

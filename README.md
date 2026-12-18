@@ -141,6 +141,10 @@ sequenceDiagram
 - **Worker as hub**: `worker.go` is the central orchestrator that bridges Kubernetes operations and file archiving.
 - **Config dependency**: `config.go` depends on `k8s.go` only for `BuildClientset()`, keeping configuration loading separate from Kubernetes business logic.
 
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md). AI coding agents should also read [AGENTS.md](AGENTS.md).
+
 ## Notes
 
 - Files that can't be read due to permission errors are skipped with a warning but you have to managed the [container rights](/manifest/example.yaml#spec.securityContext)
