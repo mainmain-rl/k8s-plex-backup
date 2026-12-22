@@ -89,6 +89,18 @@ func RunBackup(ctx context.Context, plexNamespace string, plexStatefulsetName st
 
 	PathAndFullFileName := filepath.Join(destinationDirectory, plexBackupFileName)
 
+	// A killed run leaves its incomplete archive behind. Remove it before the
+	// backup, so that it can't fill the volume.
+	leftovers, err := filepath.Glob(filepath.Join(destinationDirectory, "plex_backup_*.tar.gz"+targz.TempSuffix))
+	if err != nil {
+		return fmt.Errorf("error when looking for incomplete archives: %w", err)
+	}
+	for _, leftover := range leftovers {
+		if err := os.Remove(leftover); err != nil {
+			log.Printf("WARNING: could not remove incomplete archive %s: %v", leftover, err)
+		}
+	}
+
 	skipped, err := targz.TarGzDirectory(ctx, sourceDirectory, PathAndFullFileName, plexExcludedDirs...)
 	if err != nil {
 		return fmt.Errorf("error when creating the archive: %w", err) //nolint:errcheck

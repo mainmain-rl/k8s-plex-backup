@@ -598,3 +598,20 @@ func TestRunScaleUp_WorksWithContextDetachedFromCancelledParent(t *testing.T) {
 		t.Fatalf("scale-up should still succeed after the parent context is cancelled: %v", err)
 	}
 }
+
+func TestRunBackup_RemovesIncompleteArchives(t *testing.T) {
+	srcDir, destDir := t.TempDir(), t.TempDir()
+	leftover := filepath.Join(destDir, backupFileName(time.Now().AddDate(0, 0, -7))+".tmp")
+	unrelated := filepath.Join(destDir, "notes.tmp")
+	complete := filepath.Join(destDir, backupFileName(time.Now().AddDate(0, 0, -7)))
+	writeFile(t, leftover, "partial")
+	writeFile(t, unrelated, "keep")
+	writeFile(t, complete, "keep")
+
+	if err := RunBackup(context.Background(), "plex-ns", "plex", srcDir, destDir, nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertNotExists(t, leftover)
+	assertExists(t, unrelated)
+	assertExists(t, complete)
+}
