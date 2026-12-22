@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -27,7 +28,7 @@ func main() {
 	)
 }
 
-func run() error {
+func run() (err error) {
 	config, err := config.LoadConfig()
 	if err != nil {
 		log.Fatalf("Error when loading configuration: %s", err)
@@ -53,21 +54,19 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 
-	defer func() {
-		// The scale-up must run even after a shutdown signal, so it gets a
-		// context that is not cancelled with ctx. Its waits are still bounded
-		// by ScaleUpTimeout.
-		if err := worker.RunScaleUp(
+	// The scale-up must run even after a shutdown signal, so it gets a
+	// context that is not cancelled with ctx. Its waits are still bounded
+	// by ScaleUpTimeout.
+	defer restoreAfter(&err, func() error {
+		return worker.RunScaleUp(
 			context.WithoutCancel(ctx),
 			config.KubernetesClient,
 			config.Namespace,
 			config.StatefulSetName,
 			config.ScaleUpTimeout,
 			k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
-		); err != nil {
-			log.Printf("Error during scale-up : %s", err)
-		}
-	}()
+		)
+	})
 
 	if err := worker.RunScaleDown(
 		ctx,
@@ -96,4 +95,14 @@ func run() error {
 	}
 
 	return nil
+}
+
+// restoreAfter runs scaleUp and joins its error into *err, so that a failed
+// scale-up always makes the job fail (Plex would otherwise stay down while
+// the CronJob reports success), without hiding an earlier backup error.
+func restoreAfter(err *error, scaleUp func() error) {
+	if scaleUpErr := scaleUp(); scaleUpErr != nil {
+		log.Printf("Error during scale-up : %s", scaleUpErr)
+		*err = errors.Join(*err, fmt.Errorf("error during scale-up: %w", scaleUpErr))
+	}
 }
