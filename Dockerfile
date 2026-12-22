@@ -1,5 +1,5 @@
 # Building stage
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 WORKDIR /build
 

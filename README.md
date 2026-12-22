@@ -24,7 +24,7 @@ This tool performs a zero-downtime backup of a Plex StatefulSet by:
 ## Requirements
 
 - Kubernetes cluster access (in-cluster or via kubeconfig)
-- Go 1.26+
+- Go 1.27+
 - mise 2025.10.21+
 
 ## Configuration
