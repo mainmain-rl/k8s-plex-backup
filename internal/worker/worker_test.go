@@ -529,6 +529,32 @@ func TestRunScaleUp_PodReadinessWaitHonoursTimeout(t *testing.T) {
 	}
 }
 
+func TestCleanupBackupsByAge_ReturnsDeletionErrors(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+	dir := t.TempDir()
+	old := filepath.Join(dir, backupFileName(time.Now().AddDate(0, 0, -30)))
+	writeFile(t, old, "old")
+	// Most recent backup, so that the old one is not protected as "latest".
+	writeFile(t, filepath.Join(dir, backupFileName(time.Now())), "latest")
+
+	// A read-only directory makes os.Remove fail.
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	err := CleanupBackupsByAge(dir, 14)
+	if err == nil {
+		t.Fatal("expected an error when an old backup cannot be deleted, got nil")
+	}
+	if !strings.Contains(err.Error(), filepath.Base(old)) {
+		t.Errorf("error should name the file that could not be deleted, got %v", err)
+	}
+	assertExists(t, old)
+}
+
 func TestRunBackup_AbortsWhenContextCancelled(t *testing.T) {
 	srcDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(srcDir, "Preferences.xml"), []byte("<xml/>"), 0o644); err != nil {

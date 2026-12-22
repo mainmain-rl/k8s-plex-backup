@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -100,6 +101,9 @@ func RunBackup(ctx context.Context, plexNamespace string, plexStatefulsetName st
 // never leave the destination without any backup.
 // destinationDirectory: Directory where backups are stored
 // retentionDays: Number of days to retain backups (must be at least 1)
+// Deletion failures are returned (joined) so the job fails visibly instead of
+// letting the backup volume fill up. Files whose date can't be parsed are only
+// logged and kept.
 func CleanupBackupsByAge(destinationDirectory string, retentionDays int) error {
 	log.Printf(
 		"Starting cleaning backups by Age for retention %d", retentionDays,
@@ -124,6 +128,8 @@ func CleanupBackupsByAge(destinationDirectory string, retentionDays int) error {
 	}
 	var backups []backup
 	var newest time.Time
+
+	var deleteErrs []error
 
 	for _, entry := range entries {
 		fileName := entry.Name()
@@ -165,10 +171,15 @@ func CleanupBackupsByAge(destinationDirectory string, retentionDays int) error {
 			err := os.Remove(fileToDelete)
 			if err != nil {
 				log.Printf("Error deleting old backup %s: %v\n", fileToDelete, err)
+				deleteErrs = append(deleteErrs, fmt.Errorf("failed to delete old backup %s: %w", fileToDelete, err))
 			} else {
 				log.Printf("Deleted old backup: %s (Age: older than %d days)\n", fileToDelete, retentionDays)
 			}
 		}
+	}
+
+	if len(deleteErrs) > 0 {
+		return errors.Join(deleteErrs...)
 	}
 
 	log.Printf(
