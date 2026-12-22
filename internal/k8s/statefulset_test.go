@@ -103,7 +103,7 @@ func TestScaleDownAndUp_GitOpsAnnotations(t *testing.T) {
 		t.Errorf("expected unrelated annotation to be preserved, got %q", updated.Annotations["example.com/keep"])
 	}
 
-	if err := ScaleUp(ctx, clientset, namespace, name, options); err != nil {
+	if err := ScaleUp(ctx, clientset, namespace, name, 1, options); err != nil {
 		t.Fatalf("ScaleUp returned unexpected error: %v", err)
 	}
 
@@ -146,7 +146,7 @@ func TestScaleUp_Success(t *testing.T) {
 	sts := newFakeStatefulSet(namespace, name, 0, 0)
 	clientset := fake.NewSimpleClientset(sts)
 
-	if err := ScaleUp(ctx, clientset, namespace, name, GitOpsOptions{}); err != nil {
+	if err := ScaleUp(ctx, clientset, namespace, name, 1, GitOpsOptions{}); err != nil {
 		t.Fatalf("ScaleUp returned unexpected error: %v", err)
 	}
 
@@ -163,7 +163,7 @@ func TestScaleUp_NotFound(t *testing.T) {
 	ctx := context.Background()
 	clientset := fake.NewSimpleClientset()
 
-	err := ScaleUp(ctx, clientset, "default", "does-not-exist", GitOpsOptions{})
+	err := ScaleUp(ctx, clientset, "default", "does-not-exist", 1, GitOpsOptions{})
 	if err == nil {
 		t.Fatal("expected an error when scaling up a non-existent statefulset, got nil")
 	}
@@ -461,4 +461,60 @@ func errUnwrapAll(err error) error {
 		break
 	}
 	return err
+}
+
+// --- GetReplicas ---
+
+func TestGetReplicas(t *testing.T) {
+	ctx := context.Background()
+	namespace := "default"
+
+	withNil := newFakeStatefulSet(namespace, "nil-replicas", 0, 0)
+	withNil.Spec.Replicas = nil
+	clientset := fake.NewSimpleClientset(
+		newFakeStatefulSet(namespace, "stopped", 0, 0),
+		newFakeStatefulSet(namespace, "three", 3, 3),
+		withNil,
+	)
+
+	tests := []struct {
+		name string
+		want int32
+	}{
+		{"stopped", 0},
+		{"three", 3},
+		{"nil-replicas", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := GetReplicas(ctx, clientset, namespace, tt.name)
+			if err != nil {
+				t.Fatalf("GetReplicas returned unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("expected %d replicas, got %d", tt.want, got)
+			}
+		})
+	}
+
+	if _, err := GetReplicas(ctx, clientset, namespace, "does-not-exist"); err == nil {
+		t.Fatal("expected an error for a non-existent statefulset, got nil")
+	}
+}
+
+func TestScaleUp_RestoresGivenReplicaCount(t *testing.T) {
+	ctx := context.Background()
+	namespace, name := "default", "my-sts"
+	clientset := fake.NewSimpleClientset(newFakeStatefulSet(namespace, name, 0, 0))
+
+	if err := ScaleUp(ctx, clientset, namespace, name, 3, GitOpsOptions{}); err != nil {
+		t.Fatalf("ScaleUp returned unexpected error: %v", err)
+	}
+	updated, err := clientset.AppsV1().StatefulSets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("failed to get statefulset: %v", err)
+	}
+	if updated.Spec.Replicas == nil || *updated.Spec.Replicas != 3 {
+		t.Fatalf("expected replicas to be 3, got %v", updated.Spec.Replicas)
+	}
 }

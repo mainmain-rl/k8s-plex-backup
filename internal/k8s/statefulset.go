@@ -57,12 +57,29 @@ func ScaleDown(ctx context.Context, clientset kubernetes.Interface, namespace, n
 	return nil
 }
 
+// GetReplicas returns the desired number of replicas (spec.replicas) of a
+// StatefulSet. A nil spec.replicas means 1, as defaulted by Kubernetes.
+// clientset: Kubernetes clientset
+// namespace: Namespace of the StatefulSet
+// name: Name of the StatefulSet
+func GetReplicas(ctx context.Context, clientset kubernetes.Interface, namespace, name string) (int32, error) {
+	sts, err := clientset.AppsV1().StatefulSets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("failed to get statefulset %s/%s: %w", namespace, name, err)
+	}
+	if sts.Spec.Replicas == nil {
+		return 1, nil
+	}
+	return *sts.Spec.Replicas, nil
+}
+
 // Func allow to scale up a StatefulSet with his namespace and name.
 // clientset: Kubernetes clientset
 // namespace: Namespace of the StatefulSet
 // name: Name of the StatefulSet
-func ScaleUp(ctx context.Context, clientset kubernetes.Interface, namespace, name string, options GitOpsOptions) error {
-	log.Printf("Trying to scale up %s/%s", namespace, name)
+// replicas: Number of replicas to restore (the value read before the scale down)
+func ScaleUp(ctx context.Context, clientset kubernetes.Interface, namespace, name string, replicas int32, options GitOpsOptions) error {
+	log.Printf("Trying to scale up %s/%s to %d replica(s)", namespace, name, replicas)
 	annotations := map[string]interface{}{}
 	if options.FluxCD {
 		annotations[fluxCDReconcileAnnotation] = nil
@@ -70,7 +87,7 @@ func ScaleUp(ctx context.Context, clientset kubernetes.Interface, namespace, nam
 	if options.ArgoCD {
 		annotations[argoCDSkipReconcileAnnotation] = nil
 	}
-	patch, err := scalePatch(1, annotations)
+	patch, err := scalePatch(replicas, annotations)
 	if err != nil {
 		return fmt.Errorf("scale up failed for statefulset %s/%s: %w", namespace, name, err)
 	}
