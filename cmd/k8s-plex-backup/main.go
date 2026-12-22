@@ -93,6 +93,7 @@ func run() (err error) {
 		config.KubernetesClient,
 		config.Namespace,
 		config.StatefulSetName,
+		originalReplicas,
 		config.ScaleDownTimeout,
 		gitOpsOptions,
 	); err != nil {

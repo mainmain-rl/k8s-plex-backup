@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,7 +19,36 @@ import (
 const (
 	fluxCDReconcileAnnotation     = "kustomize.toolkit.fluxcd.io/reconcile"
 	argoCDSkipReconcileAnnotation = "argocd.argoproj.io/skip-reconcile"
+
+	// savedStateAnnotation holds the state to restore (JSON savedState). It is
+	// set with the scale down and removed with the scale up, so it is only
+	// left behind by a run killed in between (OOM, node lost).
+	savedStateAnnotation = "k8s-plex-backup/saved-state"
 )
+
+// pauseValues are the values ScaleDown gives to the GitOps annotations.
+var pauseValues = map[string]string{
+	fluxCDReconcileAnnotation:     "disabled",
+	argoCDSkipReconcileAnnotation: "true",
+}
+
+type savedState struct {
+	Replicas    int32             `json:"replicas"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
+// readSavedState returns the state left by a killed run, or nil if there is none.
+func readSavedState(sts *appsv1.StatefulSet) (*savedState, error) {
+	raw, ok := sts.Annotations[savedStateAnnotation]
+	if !ok {
+		return nil, nil
+	}
+	var saved savedState
+	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
+		return nil, fmt.Errorf("invalid annotation %s: %w", savedStateAnnotation, err)
+	}
+	return &saved, nil
+}
 
 // GitOpsOptions controls which GitOps controllers should pause reconciliation during scaling.
 type GitOpsOptions struct {
@@ -46,8 +76,17 @@ func CaptureGitOpsAnnotations(ctx context.Context, clientset kubernetes.Interfac
 	if err != nil {
 		return options, fmt.Errorf("failed to read annotations of statefulset %s/%s: %w", namespace, name, err)
 	}
+	saved, err := readSavedState(sts)
+	if err != nil {
+		return options, fmt.Errorf("statefulset %s/%s: %w", namespace, name, err)
+	}
 	for _, key := range options.annotationKeys() {
-		if v, ok := sts.Annotations[key]; ok {
+		v, ok := sts.Annotations[key]
+		if saved != nil && v == pauseValues[key] {
+			// Paused by a killed run, not by the user.
+			v, ok = saved.Annotations[key]
+		}
+		if ok {
 			options.PreviousAnnotations[key] = v
 		}
 	}
@@ -70,14 +109,16 @@ func (o GitOpsOptions) annotationKeys() []string {
 // clientset: Kubernetes clientset
 // namespace: Namespace of the StatefulSet
 // name: Name of the StatefulSet
-func ScaleDown(ctx context.Context, clientset kubernetes.Interface, namespace, name string, options GitOpsOptions) error {
+// originalReplicas: Replica count to restore, saved on the StatefulSet in case this run is killed
+func ScaleDown(ctx context.Context, clientset kubernetes.Interface, namespace, name string, originalReplicas int32, options GitOpsOptions) error {
 	log.Printf("Trying to scale down %s/%s", namespace, name)
-	annotations := map[string]interface{}{}
-	if options.FluxCD {
-		annotations[fluxCDReconcileAnnotation] = "disabled"
+	saved, err := json.Marshal(savedState{Replicas: originalReplicas, Annotations: options.PreviousAnnotations})
+	if err != nil {
+		return fmt.Errorf("scale down failed for statefulset %s/%s: %w", namespace, name, err)
 	}
-	if options.ArgoCD {
-		annotations[argoCDSkipReconcileAnnotation] = "true"
+	annotations := map[string]interface{}{savedStateAnnotation: string(saved)}
+	for _, key := range options.annotationKeys() {
+		annotations[key] = pauseValues[key]
 	}
 	patch, err := scalePatch(0, annotations)
 	if err != nil {
@@ -98,7 +139,8 @@ func ScaleDown(ctx context.Context, clientset kubernetes.Interface, namespace, n
 }
 
 // GetReplicas returns the desired number of replicas (spec.replicas) of a
-// StatefulSet. A nil spec.replicas means 1, as defaulted by Kubernetes.
+// StatefulSet. A nil spec.replicas means 1, as defaulted by Kubernetes. If a
+// killed run left it at 0, the count saved by that run is returned instead.
 // clientset: Kubernetes clientset
 // namespace: Namespace of the StatefulSet
 // name: Name of the StatefulSet
@@ -110,6 +152,16 @@ func GetReplicas(ctx context.Context, clientset kubernetes.Interface, namespace,
 	if sts.Spec.Replicas == nil {
 		return 1, nil
 	}
+	if *sts.Spec.Replicas == 0 {
+		saved, err := readSavedState(sts)
+		if err != nil {
+			return 0, fmt.Errorf("statefulset %s/%s: %w", namespace, name, err)
+		}
+		if saved != nil {
+			log.Printf("A previous run did not scale %s/%s back up, restoring its %d replica(s)", namespace, name, saved.Replicas)
+			return saved.Replicas, nil
+		}
+	}
 	return *sts.Spec.Replicas, nil
 }
 
@@ -120,7 +172,7 @@ func GetReplicas(ctx context.Context, clientset kubernetes.Interface, namespace,
 // replicas: Number of replicas to restore (the value read before the scale down)
 func ScaleUp(ctx context.Context, clientset kubernetes.Interface, namespace, name string, replicas int32, options GitOpsOptions) error {
 	log.Printf("Trying to scale up %s/%s to %d replica(s)", namespace, name, replicas)
-	annotations := map[string]interface{}{}
+	annotations := map[string]interface{}{savedStateAnnotation: nil}
 	for _, key := range options.annotationKeys() {
 		// Put back the value the user had set before the backup, or
 		// remove the annotation if there was none (nil deletes the key

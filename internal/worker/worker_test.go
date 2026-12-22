@@ -139,7 +139,7 @@ func TestRunScaleDown_ScalesToZero(t *testing.T) {
 	stop := startFakeReconciler(t, client, ns, name)
 	defer stop()
 
-	if err := RunScaleDown(context.Background(), client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
+	if err := RunScaleDown(context.Background(), client, ns, name, 1, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
 		t.Fatalf("RunScaleDown a renvoyé une erreur inattendue : %v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestRunScaleDown_TimesOutWhenReplicasNeverDrop(t *testing.T) {
 	client, ns, name := newFakeStatefulSet(1)
 	// Pas de reconciler ici : le status ne convergera jamais vers 0,
 	// donc l'attente doit finir par expirer.
-	err := RunScaleDown(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	err := RunScaleDown(context.Background(), client, ns, name, 1, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur quand les replicas ne redescendent jamais à 0, obtenu nil")
 	}
@@ -164,7 +164,7 @@ func TestRunScaleDown_TimesOutWhenReplicasNeverDrop(t *testing.T) {
 
 func TestRunScaleDown_StatefulSetNotFound(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	if err := RunScaleDown(context.Background(), client, "plex-ns", "does-not-exist", time.Second, k8s.GitOpsOptions{}); err == nil {
+	if err := RunScaleDown(context.Background(), client, "plex-ns", "does-not-exist", 1, time.Second, k8s.GitOpsOptions{}); err == nil {
 		t.Fatal("attendu une erreur quand le StatefulSet n'existe pas")
 	}
 }
@@ -181,7 +181,7 @@ func TestRunScaleDown_TimesOutWhenPodNeverTerminates(t *testing.T) {
 		t.Fatalf("impossible de créer le pod fake : %v", err)
 	}
 
-	err = RunScaleDown(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	err = RunScaleDown(context.Background(), client, ns, name, 1, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur tant que le pod n'est pas supprimé, obtenu nil")
 	}

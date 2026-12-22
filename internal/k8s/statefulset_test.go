@@ -64,7 +64,7 @@ func TestScaleDown_Success(t *testing.T) {
 	sts := newFakeStatefulSet(namespace, name, 3, 3)
 	clientset := fake.NewSimpleClientset(sts)
 
-	if err := ScaleDown(ctx, clientset, namespace, name, GitOpsOptions{}); err != nil {
+	if err := ScaleDown(ctx, clientset, namespace, name, 1, GitOpsOptions{}); err != nil {
 		t.Fatalf("ScaleDown returned unexpected error: %v", err)
 	}
 
@@ -85,7 +85,7 @@ func TestScaleDownAndUp_GitOpsAnnotations(t *testing.T) {
 	sts.Annotations = map[string]string{"example.com/keep": "value"}
 	clientset := fake.NewSimpleClientset(sts)
 
-	if err := ScaleDown(ctx, clientset, namespace, name, options); err != nil {
+	if err := ScaleDown(ctx, clientset, namespace, name, 1, options); err != nil {
 		t.Fatalf("ScaleDown returned unexpected error: %v", err)
 	}
 
@@ -126,7 +126,7 @@ func TestScaleDown_NotFound(t *testing.T) {
 	ctx := context.Background()
 	clientset := fake.NewSimpleClientset()
 
-	err := ScaleDown(ctx, clientset, "default", "does-not-exist", GitOpsOptions{})
+	err := ScaleDown(ctx, clientset, "default", "does-not-exist", 1, GitOpsOptions{})
 	if err == nil {
 		t.Fatal("expected an error when scaling down a non-existent statefulset, got nil")
 	}
@@ -531,7 +531,7 @@ func TestScaleUp_RestoresPreexistingGitOpsAnnotations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CaptureGitOpsAnnotations returned unexpected error: %v", err)
 	}
-	if err := ScaleDown(ctx, clientset, namespace, name, options); err != nil {
+	if err := ScaleDown(ctx, clientset, namespace, name, 1, options); err != nil {
 		t.Fatalf("ScaleDown returned unexpected error: %v", err)
 	}
 	if err := ScaleUp(ctx, clientset, namespace, name, 1, options); err != nil {
@@ -582,4 +582,49 @@ func TestCaptureGitOpsAnnotations(t *testing.T) {
 			t.Fatal("expected an error, got nil")
 		}
 	})
+}
+
+// A run killed after the scale down (OOM, node lost) never scales up. The next
+// run must restore the state from before the killed run, not the leftovers.
+func TestNextRunRecoversFromKilledRun(t *testing.T) {
+	ctx := context.Background()
+	namespace, name := "default", "my-sts"
+	sts := newFakeStatefulSet(namespace, name, 2, 2)
+	// Argo CD was paused by the user; Flux was not.
+	sts.Annotations = map[string]string{argoCDSkipReconcileAnnotation: "true"}
+	clientset := fake.NewSimpleClientset(sts)
+
+	scaleDown := func() (int32, GitOpsOptions) {
+		t.Helper()
+		replicas, err := GetReplicas(ctx, clientset, namespace, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		options, err := CaptureGitOpsAnnotations(ctx, clientset, namespace, name, GitOpsOptions{FluxCD: true, ArgoCD: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ScaleDown(ctx, clientset, namespace, name, replicas, options); err != nil {
+			t.Fatal(err)
+		}
+		return replicas, options
+	}
+
+	scaleDown() // killed run
+	scaleDown() // killed again
+	replicas, options := scaleDown()
+	if err := ScaleUp(ctx, clientset, namespace, name, replicas, options); err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := clientset.AppsV1().StatefulSets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *updated.Spec.Replicas != 2 {
+		t.Errorf("expected 2 replicas, got %d", *updated.Spec.Replicas)
+	}
+	if len(updated.Annotations) != 1 || updated.Annotations[argoCDSkipReconcileAnnotation] != "true" {
+		t.Errorf("expected only the user's Argo CD annotation, got %v", updated.Annotations)
+	}
 }

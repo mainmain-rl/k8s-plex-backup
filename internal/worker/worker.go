@@ -21,10 +21,11 @@ import (
 // kubernetesClient: Kubernetes clientset
 // plexNamespace: Namespace of the StatefulSet
 // plexStatefulsetName: Name of the StatefulSet
+// replicas: Replica count to restore after the backup
 // timeout: Timeout for waiting for the pod to be terminated
-func RunScaleDown(ctx context.Context, kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, timeout time.Duration, options k8s.GitOpsOptions) error {
+func RunScaleDown(ctx context.Context, kubernetesClient kubernetes.Interface, plexNamespace string, plexStatefulsetName string, replicas int32, timeout time.Duration, options k8s.GitOpsOptions) error {
 	log.Printf("Starting scale down for StatefulSet %s/%s", plexNamespace, plexStatefulsetName)
-	if err := k8s.ScaleDown(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, options); err != nil {
+	if err := k8s.ScaleDown(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, replicas, options); err != nil {
 		return fmt.Errorf("error when scaling down the StatefulSet: %w", err)
 	}
 	if err := k8s.WaitForStatefulSetReplicas(ctx, kubernetesClient, plexNamespace, plexStatefulsetName, 0, 2*time.Second, timeout); err != nil {
