@@ -181,7 +181,7 @@ func TestRunScaleDown_TimesOutWhenPodNeverTerminates(t *testing.T) {
 		t.Fatalf("impossible de créer le pod fake : %v", err)
 	}
 
-	err = RunScaleDown(client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	err = RunScaleDown(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur tant que le pod n'est pas supprimé, obtenu nil")
 	}
