@@ -27,6 +27,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CLUSTER="${KIND_CLUSTER_NAME:-k8s-plex-backup-e2e}"
 NODE="${CLUSTER}-control-plane"
 LOCAL_IMAGE="k8s-plex-backup:e2e"
+ARCHIVE="$(mktemp)"
 NS="plex"
 STS="plex"
 DATA_DIR="/var/e2e/plex-data"
@@ -47,6 +48,7 @@ dump() {
 }
 
 cleanup() {
+  rm -f "$ARCHIVE"
   if [[ "${KEEP_CLUSTER:-}" != "1" ]]; then
     kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
   fi
@@ -61,7 +63,10 @@ docker tag "$IMAGE" "$LOCAL_IMAGE"
 
 echo "▶ Creating kind cluster $CLUSTER"
 kind create cluster --name "$CLUSTER" --wait 180s
-kind load docker-image "$LOCAL_IMAGE" --name "$CLUSTER"
+# Not "kind load docker-image": it imports every platform of a multi-platform
+# image, but only $PLATFORM was pulled.
+docker save --platform "$PLATFORM" -o "$ARCHIVE" "$LOCAL_IMAGE"
+kind load image-archive "$ARCHIVE" --name "$CLUSTER"
 
 echo "▶ Deploying a fake Plex StatefulSet"
 k create namespace "$NS"
