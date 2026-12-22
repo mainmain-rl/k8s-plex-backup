@@ -31,7 +31,7 @@ func main() {
 func run() (err error) {
 	config, err := config.LoadConfig()
 	if err != nil {
-		log.Fatalf("Error when loading configuration: %s", err)
+		return fmt.Errorf("Error when loading configuration : %w", err) //nolint:all
 	}
 	log.Printf("Starting k8s-plex-backup version %s", Version)
 
