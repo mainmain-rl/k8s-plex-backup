@@ -92,12 +92,17 @@ func RunBackup(ctx context.Context, plexNamespace string, plexStatefulsetName st
 }
 
 // CleanupBackupsByAge deletes backup files in the destinationDirectory that are older than retentionDays.
+// The most recent backup is always kept, whatever its age, so the cleanup can
+// never leave the destination without any backup.
 // destinationDirectory: Directory where backups are stored
-// retentionDays: Number of days to retain backups
+// retentionDays: Number of days to retain backups (must be at least 1)
 func CleanupBackupsByAge(destinationDirectory string, retentionDays int) error {
 	log.Printf(
 		"Starting cleaning backups by Age for retention %d", retentionDays,
 	)
+	if retentionDays < 1 {
+		return fmt.Errorf("invalid retention of %d day(s): must be at least 1", retentionDays)
+	}
 	entries, err := os.ReadDir(destinationDirectory)
 	if err != nil {
 		return fmt.Errorf("failed to read backup directory: %w", err) //nolint:errcheck
@@ -108,6 +113,13 @@ func CleanupBackupsByAge(destinationDirectory string, retentionDays int) error {
 
 	// Define the time format that matches your filename
 	timeFormat := "20060102_150405"
+
+	type backup struct {
+		name string
+		time time.Time
+	}
+	var backups []backup
+	var newest time.Time
 
 	for _, entry := range entries {
 		fileName := entry.Name()
@@ -127,16 +139,27 @@ func CleanupBackupsByAge(destinationDirectory string, retentionDays int) error {
 				continue
 			}
 
-			// 4. Compare the file's time to your cutoff time
-			if fileTime.Before(cutoffTime) {
-				fileToDelete := filepath.Join(destinationDirectory, fileName)
+			backups = append(backups, backup{name: fileName, time: fileTime})
+			if fileTime.After(newest) {
+				newest = fileTime
+			}
+		}
+	}
 
-				err := os.Remove(fileToDelete)
-				if err != nil {
-					log.Printf("Error deleting old backup %s: %v\n", fileToDelete, err)
-				} else {
-					log.Printf("Deleted old backup: %s (Age: older than %d days)\n", fileToDelete, retentionDays)
-				}
+	for _, b := range backups {
+		// 4. Never delete the most recent backup.
+		if b.time.Equal(newest) {
+			continue
+		}
+		// 5. Compare the file's time to your cutoff time
+		if b.time.Before(cutoffTime) {
+			fileToDelete := filepath.Join(destinationDirectory, b.name)
+
+			err := os.Remove(fileToDelete)
+			if err != nil {
+				log.Printf("Error deleting old backup %s: %v\n", fileToDelete, err)
+			} else {
+				log.Printf("Deleted old backup: %s (Age: older than %d days)\n", fileToDelete, retentionDays)
 			}
 		}
 	}

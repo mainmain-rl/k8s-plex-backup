@@ -387,7 +387,7 @@ func TestCleanupBackupsByAge(t *testing.T) {
 		other := filepath.Join(dir, "notes.txt")
 		writeFile(t, other, "keep me")
 
-		if err := CleanupBackupsByAge(dir, 0); err != nil {
+		if err := CleanupBackupsByAge(dir, 1); err != nil {
 			t.Fatalf("erreur inattendue : %v", err)
 		}
 		assertExists(t, other)
@@ -411,7 +411,7 @@ func TestCleanupBackupsByAge(t *testing.T) {
 		malformed := filepath.Join(dir, "plex_backup_not-a-date.tar.gz")
 		writeFile(t, malformed, "???")
 
-		if err := CleanupBackupsByAge(dir, 0); err != nil {
+		if err := CleanupBackupsByAge(dir, 1); err != nil {
 			t.Fatalf("erreur inattendue : %v", err)
 		}
 		assertExists(t, malformed)
@@ -422,6 +422,33 @@ func TestCleanupBackupsByAge(t *testing.T) {
 		if err := CleanupBackupsByAge(dir, 7); err != nil {
 			t.Fatalf("erreur inattendue sur répertoire vide : %v", err)
 		}
+	})
+
+	t.Run("refuse une rétention nulle ou négative", func(t *testing.T) {
+		for _, days := range []int{0, -3} {
+			dir := t.TempDir()
+			justCreated := filepath.Join(dir, backupFileName(now))
+			writeFile(t, justCreated, "new")
+
+			if err := CleanupBackupsByAge(dir, days); err == nil {
+				t.Errorf("attendu une erreur pour une rétention de %d jour(s)", days)
+			}
+			assertExists(t, justCreated)
+		}
+	})
+
+	t.Run("garde toujours la sauvegarde la plus récente", func(t *testing.T) {
+		dir := t.TempDir()
+		older := filepath.Join(dir, backupFileName(now.AddDate(0, 0, -40)))
+		newest := filepath.Join(dir, backupFileName(now.AddDate(0, 0, -30)))
+		writeFile(t, older, "older")
+		writeFile(t, newest, "newest")
+
+		if err := CleanupBackupsByAge(dir, 14); err != nil {
+			t.Fatalf("erreur inattendue : %v", err)
+		}
+		assertNotExists(t, older)
+		assertExists(t, newest)
 	})
 
 	t.Run("renvoie une erreur si le répertoire n'existe pas", func(t *testing.T) {

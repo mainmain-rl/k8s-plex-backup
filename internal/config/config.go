@@ -46,6 +46,9 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
+	if err := validateRetentionDays(cfg.RetentionDays); err != nil {
+		return cfg, err
+	}
 
 	cfg.KubernetesClient, err = k8s.BuildClientset()
 	if err != nil {
@@ -84,6 +87,15 @@ func LoadConfig() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// validateRetentionDays rejects values that would delete every backup,
+// including the one that was just created.
+func validateRetentionDays(days int) error {
+	if days < 1 {
+		return fmt.Errorf("invalid RETENTION_DAYS %d: must be at least 1", days)
+	}
+	return nil
 }
 
 func getBoolOrDefault(key string, def bool) (bool, error) {
