@@ -211,9 +211,8 @@ func TestRunScaleUp_ScalesToOneAndWaitsForPodReady(t *testing.T) {
 
 func TestRunScaleUp_TimesOutWhenReplicasNeverRise(t *testing.T) {
 	client, ns, name := newFakeStatefulSet(0)
-	// L'attente sur les replicas (qui utilise `timeout`) échouera avant
-	// même d'atteindre l'attente de pod ready (codée en dur à 10 minutes
-	// dans RunScaleUp), donc ce test reste rapide.
+	// L'attente sur les replicas échouera avant même d'atteindre l'attente
+	// de pod ready ; les deux sont bornées par `timeout`.
 	err := RunScaleUp(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur quand les replicas ne montent jamais à 1, obtenu nil")
@@ -513,6 +512,21 @@ func TestCleanupBackupsByAge_UsesLocalTimeZone(t *testing.T) {
 	assertNotExists(t, expired)
 	assertExists(t, recent)
 	assertExists(t, latest)
+}
+
+func TestRunScaleUp_PodReadinessWaitHonoursTimeout(t *testing.T) {
+	// Replicas already report 1 ready, but the pod never shows up: only the
+	// pod-readiness wait can block. It used to be hard-coded to 10 minutes.
+	client, ns, name := newFakeStatefulSet(1)
+
+	start := time.Now()
+	err := RunScaleUp(context.Background(), client, ns, name, 500*time.Millisecond, k8s.GitOpsOptions{})
+	if err == nil {
+		t.Fatal("expected an error when the pod never becomes ready, got nil")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("RunScaleUp should give up after SCALE_UP_TIMEOUT, took %s", elapsed)
+	}
 }
 
 func TestRunBackup_AbortsWhenContextCancelled(t *testing.T) {

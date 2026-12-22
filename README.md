@@ -38,7 +38,7 @@ Set these environment variables:
 | `SOURCE_DIRECTORY` | Path to the Plex data directory to backup | Required |
 | `DESTINATION_DIRECTORY` | Directory where backup archives will be stored | Required |
 | `SCALE_DOWN_TIMEOUT` | Timeout for scaling down StatefulSet | 5m |
-| `SCALE_UP_TIMEOUT` | Timeout for scaling up StatefulSet | 10m |
+| `SCALE_UP_TIMEOUT` | Timeout for scaling up StatefulSet, including the wait for the Plex pod to be Ready | 10m |
 | `RETENTION_DAYS` | Number of days for Cleanup Backup (at least 1, the most recent backup is always kept) | 14 |
 | `PLEX_EXCLUDED_DIRS` | Comma-separated names of directories or files to exclude from the backup (matched at any depth, spaces around commas are ignored) | `Cache,Codecs,Crash Reports` |
 | `FLUXCD_OPTION` | Set the Flux reconciliation annotation while Plex is scaled down | false |
