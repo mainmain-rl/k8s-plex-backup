@@ -60,6 +60,18 @@ func run() (err error) {
 		return fmt.Errorf("Error when reading the StatefulSet : %w", err) //nolint:all
 	}
 	log.Printf("StatefulSet %s/%s has %d replica(s) before the backup", config.Namespace, config.StatefulSetName, originalReplicas)
+	// Remember the GitOps annotations the user may have set before the
+	// backup, so that scale-up restores them instead of removing them.
+	gitOpsOptions, err := k8s.CaptureGitOpsAnnotations(
+		ctx,
+		config.KubernetesClient,
+		config.Namespace,
+		config.StatefulSetName,
+		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+	)
+	if err != nil {
+		return fmt.Errorf("Error when reading the StatefulSet annotations : %w", err) //nolint:all
+	}
 
 	// The scale-up must run even after a shutdown signal, so it gets a
 	// context that is not cancelled with ctx. Its waits are still bounded
@@ -72,7 +84,7 @@ func run() (err error) {
 			config.StatefulSetName,
 			originalReplicas,
 			config.ScaleUpTimeout,
-			k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+			gitOpsOptions,
 		)
 	})
 
@@ -82,7 +94,7 @@ func run() (err error) {
 		config.Namespace,
 		config.StatefulSetName,
 		config.ScaleDownTimeout,
-		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+		gitOpsOptions,
 	); err != nil {
 		return fmt.Errorf("Error during scale-down : %w", err) //nolint:all
 	}
