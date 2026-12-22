@@ -156,6 +156,10 @@ Releases are automated with [Release Please](https://github.com/googleapis/relea
 
 Images: `ghcr.io/mainmain-rl/k8s-plex-backup`. Pushing a `dev-*` or `dev/*` branch publishes a test image tagged with the branch name.
 
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md). AI coding agents should also read [AGENTS.md](AGENTS.md).
+
 ## Notes
 
 - Files that can't be read due to permission errors are skipped with a warning but you have to managed the [container rights](/manifest/cronjob.yaml) (`securityContext` of the pod template)
