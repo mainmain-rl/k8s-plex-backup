@@ -121,4 +121,12 @@ kubectl -n plex annotate statefulset plex-plex-media-server kustomize.toolkit.fl
 kubectl -n plex annotate statefulset plex-plex-media-server argocd.argoproj.io/skip-reconcile-       # Argo CD
 ```
 
-If something went wrong, stop Plex again and move the content of `/data/.before-restore` back.
+If something went wrong, stop Plex again (step 2), start the restore pod (step 3), then remove the restored files and put the old data back:
+
+```bash
+# Do nothing if there is no old data to go back to
+[ -d /data/.before-restore ] && \
+  find /data -mindepth 1 -maxdepth 1 ! -name .before-restore -exec rm -rf {} \; && \
+  find /data/.before-restore -mindepth 1 -maxdepth 1 -exec mv {} /data/ \; && \
+  rmdir /data/.before-restore
+```
