@@ -139,7 +139,7 @@ func TestRunScaleDown_ScalesToZero(t *testing.T) {
 	stop := startFakeReconciler(t, client, ns, name)
 	defer stop()
 
-	if err := RunScaleDown(context.Background(), client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
+	if err := RunScaleDown(context.Background(), client, ns, name, 1, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
 		t.Fatalf("RunScaleDown a renvoyé une erreur inattendue : %v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestRunScaleDown_TimesOutWhenReplicasNeverDrop(t *testing.T) {
 	client, ns, name := newFakeStatefulSet(1)
 	// Pas de reconciler ici : le status ne convergera jamais vers 0,
 	// donc l'attente doit finir par expirer.
-	err := RunScaleDown(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	err := RunScaleDown(context.Background(), client, ns, name, 1, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur quand les replicas ne redescendent jamais à 0, obtenu nil")
 	}
@@ -164,7 +164,7 @@ func TestRunScaleDown_TimesOutWhenReplicasNeverDrop(t *testing.T) {
 
 func TestRunScaleDown_StatefulSetNotFound(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	if err := RunScaleDown(context.Background(), client, "plex-ns", "does-not-exist", time.Second, k8s.GitOpsOptions{}); err == nil {
+	if err := RunScaleDown(context.Background(), client, "plex-ns", "does-not-exist", 1, time.Second, k8s.GitOpsOptions{}); err == nil {
 		t.Fatal("attendu une erreur quand le StatefulSet n'existe pas")
 	}
 }
@@ -181,7 +181,7 @@ func TestRunScaleDown_TimesOutWhenPodNeverTerminates(t *testing.T) {
 		t.Fatalf("impossible de créer le pod fake : %v", err)
 	}
 
-	err = RunScaleDown(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	err = RunScaleDown(context.Background(), client, ns, name, 1, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur tant que le pod n'est pas supprimé, obtenu nil")
 	}
@@ -196,7 +196,7 @@ func TestRunScaleUp_ScalesToOneAndWaitsForPodReady(t *testing.T) {
 	stop := startFakeReconciler(t, client, ns, name)
 	defer stop()
 
-	if err := RunScaleUp(context.Background(), client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
+	if err := RunScaleUp(context.Background(), client, ns, name, 1, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
 		t.Fatalf("RunScaleUp a renvoyé une erreur inattendue : %v", err)
 	}
 
@@ -211,10 +211,9 @@ func TestRunScaleUp_ScalesToOneAndWaitsForPodReady(t *testing.T) {
 
 func TestRunScaleUp_TimesOutWhenReplicasNeverRise(t *testing.T) {
 	client, ns, name := newFakeStatefulSet(0)
-	// L'attente sur les replicas (qui utilise `timeout`) échouera avant
-	// même d'atteindre l'attente de pod ready (codée en dur à 10 minutes
-	// dans RunScaleUp), donc ce test reste rapide.
-	err := RunScaleUp(context.Background(), client, ns, name, 300*time.Millisecond, k8s.GitOpsOptions{})
+	// L'attente sur les replicas échouera avant même d'atteindre l'attente
+	// de pod ready ; les deux sont bornées par `timeout`.
+	err := RunScaleUp(context.Background(), client, ns, name, 1, 300*time.Millisecond, k8s.GitOpsOptions{})
 	if err == nil {
 		t.Fatal("attendu une erreur quand les replicas ne montent jamais à 1, obtenu nil")
 	}
@@ -222,7 +221,7 @@ func TestRunScaleUp_TimesOutWhenReplicasNeverRise(t *testing.T) {
 
 func TestRunScaleUp_StatefulSetNotFound(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	if err := RunScaleUp(context.Background(), client, "plex-ns", "does-not-exist", time.Second, k8s.GitOpsOptions{}); err == nil {
+	if err := RunScaleUp(context.Background(), client, "plex-ns", "does-not-exist", 1, time.Second, k8s.GitOpsOptions{}); err == nil {
 		t.Fatal("attendu une erreur quand le StatefulSet n'existe pas")
 	}
 }
@@ -387,7 +386,7 @@ func TestCleanupBackupsByAge(t *testing.T) {
 		other := filepath.Join(dir, "notes.txt")
 		writeFile(t, other, "keep me")
 
-		if err := CleanupBackupsByAge(dir, 0); err != nil {
+		if err := CleanupBackupsByAge(dir, 1); err != nil {
 			t.Fatalf("erreur inattendue : %v", err)
 		}
 		assertExists(t, other)
@@ -411,7 +410,7 @@ func TestCleanupBackupsByAge(t *testing.T) {
 		malformed := filepath.Join(dir, "plex_backup_not-a-date.tar.gz")
 		writeFile(t, malformed, "???")
 
-		if err := CleanupBackupsByAge(dir, 0); err != nil {
+		if err := CleanupBackupsByAge(dir, 1); err != nil {
 			t.Fatalf("erreur inattendue : %v", err)
 		}
 		assertExists(t, malformed)
@@ -422,6 +421,33 @@ func TestCleanupBackupsByAge(t *testing.T) {
 		if err := CleanupBackupsByAge(dir, 7); err != nil {
 			t.Fatalf("erreur inattendue sur répertoire vide : %v", err)
 		}
+	})
+
+	t.Run("refuse une rétention nulle ou négative", func(t *testing.T) {
+		for _, days := range []int{0, -3} {
+			dir := t.TempDir()
+			justCreated := filepath.Join(dir, backupFileName(now))
+			writeFile(t, justCreated, "new")
+
+			if err := CleanupBackupsByAge(dir, days); err == nil {
+				t.Errorf("attendu une erreur pour une rétention de %d jour(s)", days)
+			}
+			assertExists(t, justCreated)
+		}
+	})
+
+	t.Run("garde toujours la sauvegarde la plus récente", func(t *testing.T) {
+		dir := t.TempDir()
+		older := filepath.Join(dir, backupFileName(now.AddDate(0, 0, -40)))
+		newest := filepath.Join(dir, backupFileName(now.AddDate(0, 0, -30)))
+		writeFile(t, older, "older")
+		writeFile(t, newest, "newest")
+
+		if err := CleanupBackupsByAge(dir, 14); err != nil {
+			t.Fatalf("erreur inattendue : %v", err)
+		}
+		assertNotExists(t, older)
+		assertExists(t, newest)
 	})
 
 	t.Run("renvoie une erreur si le répertoire n'existe pas", func(t *testing.T) {
@@ -460,6 +486,92 @@ func assertNotExists(t *testing.T, path string) {
 	}
 }
 
+func TestCleanupBackupsByAge_UsesLocalTimeZone(t *testing.T) {
+	// Simulate a container running with TZ set to UTC+10.
+	previous := time.Local
+	time.Local = time.FixedZone("UTC+10", 10*60*60)
+	t.Cleanup(func() { time.Local = previous })
+
+	now := time.Now() // in time.Local, like RunBackup's file names
+	dir := t.TempDir()
+	// 14 days and 5 hours old: past a 14-day retention. Parsed as UTC it
+	// would look 10 hours younger (13 days 19 hours) and be kept.
+	expired := filepath.Join(dir, backupFileName(now.Add(-(14*24+5)*time.Hour)))
+	// 13 days and 5 hours old: within retention. Parsed as UTC it is still
+	// kept, but with a negative offset it would be deleted early.
+	recent := filepath.Join(dir, backupFileName(now.Add(-(13*24+5)*time.Hour)))
+	// Most recent backup, so neither of the files above is protected as "latest".
+	latest := filepath.Join(dir, backupFileName(now))
+	writeFile(t, expired, "expired")
+	writeFile(t, recent, "recent")
+	writeFile(t, latest, "latest")
+
+	if err := CleanupBackupsByAge(dir, 14); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertNotExists(t, expired)
+	assertExists(t, recent)
+	assertExists(t, latest)
+}
+
+func TestRunScaleUp_PodReadinessWaitHonoursTimeout(t *testing.T) {
+	// Replicas already report 1 ready, but the pod never shows up: only the
+	// pod-readiness wait can block. It used to be hard-coded to 10 minutes.
+	client, ns, name := newFakeStatefulSet(1)
+
+	start := time.Now()
+	err := RunScaleUp(context.Background(), client, ns, name, 1, 500*time.Millisecond, k8s.GitOpsOptions{})
+	if err == nil {
+		t.Fatal("expected an error when the pod never becomes ready, got nil")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("RunScaleUp should give up after SCALE_UP_TIMEOUT, took %s", elapsed)
+	}
+}
+
+func TestCleanupBackupsByAge_ReturnsDeletionErrors(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+	dir := t.TempDir()
+	old := filepath.Join(dir, backupFileName(time.Now().AddDate(0, 0, -30)))
+	writeFile(t, old, "old")
+	// Most recent backup, so that the old one is not protected as "latest".
+	writeFile(t, filepath.Join(dir, backupFileName(time.Now())), "latest")
+
+	// A read-only directory makes os.Remove fail.
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	err := CleanupBackupsByAge(dir, 14)
+	if err == nil {
+		t.Fatal("expected an error when an old backup cannot be deleted, got nil")
+	}
+	if !strings.Contains(err.Error(), filepath.Base(old)) {
+		t.Errorf("error should name the file that could not be deleted, got %v", err)
+	}
+	assertExists(t, old)
+}
+
+func TestRunScaleUp_LeavesStoppedStatefulSetStopped(t *testing.T) {
+	client, ns, name := newFakeStatefulSet(0)
+	// No reconciler: with 0 original replicas RunScaleUp must not wait for a pod.
+
+	if err := RunScaleUp(context.Background(), client, ns, name, 0, time.Second, k8s.GitOpsOptions{}); err != nil {
+		t.Fatalf("RunScaleUp returned an unexpected error: %v", err)
+	}
+
+	sts, err := client.AppsV1().StatefulSets(ns).Get(context.Background(), name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("failed to get StatefulSet: %v", err)
+	}
+	if sts.Spec.Replicas == nil || *sts.Spec.Replicas != 0 {
+		t.Errorf("expected spec.Replicas = 0, got %v", sts.Spec.Replicas)
+	}
+}
+
 func TestRunBackup_AbortsWhenContextCancelled(t *testing.T) {
 	srcDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(srcDir, "Preferences.xml"), []byte("<xml/>"), 0o644); err != nil {
@@ -482,7 +594,24 @@ func TestRunScaleUp_WorksWithContextDetachedFromCancelledParent(t *testing.T) {
 	parent, cancel := context.WithCancel(context.Background())
 	cancel() // simulates SIGTERM received during the backup
 
-	if err := RunScaleUp(context.WithoutCancel(parent), client, ns, name, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
+	if err := RunScaleUp(context.WithoutCancel(parent), client, ns, name, 1, 5*time.Second, k8s.GitOpsOptions{}); err != nil {
 		t.Fatalf("scale-up should still succeed after the parent context is cancelled: %v", err)
 	}
+}
+
+func TestRunBackup_RemovesIncompleteArchives(t *testing.T) {
+	srcDir, destDir := t.TempDir(), t.TempDir()
+	leftover := filepath.Join(destDir, backupFileName(time.Now().AddDate(0, 0, -7))+".tmp")
+	unrelated := filepath.Join(destDir, "notes.tmp")
+	complete := filepath.Join(destDir, backupFileName(time.Now().AddDate(0, 0, -7)))
+	writeFile(t, leftover, "partial")
+	writeFile(t, unrelated, "keep")
+	writeFile(t, complete, "keep")
+
+	if err := RunBackup(context.Background(), "plex-ns", "plex", srcDir, destDir, nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertNotExists(t, leftover)
+	assertExists(t, unrelated)
+	assertExists(t, complete)
 }

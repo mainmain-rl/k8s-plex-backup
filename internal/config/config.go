@@ -46,9 +46,7 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-
-	cfg.KubernetesClient, err = k8s.BuildClientset()
-	if err != nil {
+	if err := validateRetentionDays(cfg.RetentionDays); err != nil {
 		return cfg, err
 	}
 
@@ -83,7 +81,23 @@ func LoadConfig() (Config, error) {
 		return cfg, err
 	}
 
+	// Build the client last, so that an invalid or missing variable is
+	// reported as such rather than hidden behind a kubeconfig error.
+	cfg.KubernetesClient, err = k8s.BuildClientset()
+	if err != nil {
+		return cfg, err
+	}
+
 	return cfg, nil
+}
+
+// validateRetentionDays rejects values that would delete every backup,
+// including the one that was just created.
+func validateRetentionDays(days int) error {
+	if days < 1 {
+		return fmt.Errorf("invalid RETENTION_DAYS %d: must be at least 1", days)
+	}
+	return nil
 }
 
 func getBoolOrDefault(key string, def bool) (bool, error) {
@@ -136,8 +150,9 @@ func getIntOrDefault(key string, def int) (int, error) {
 	if v == "" {
 		return def, nil
 	}
-	var i int
-	_, err := fmt.Sscanf(v, "%d", &i)
+	// strconv.Atoi rejects trailing garbage such as "14abc", which
+	// fmt.Sscanf would silently accept as 14.
+	i, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil {
 		return 0, fmt.Errorf("invalid integer for %s: %w", key, err)
 	}
@@ -146,6 +161,8 @@ func getIntOrDefault(key string, def int) (int, error) {
 
 // getListItemOrDefault retrieves a list of strings from an environment variable, or returns a default list if the variable is not set.
 // The environment variable should contain a comma-separated list of values.
+// Spaces around each item are trimmed and empty items are dropped, so
+// "Cache, Codecs ,,Crash Reports" gives ["Cache", "Codecs", "Crash Reports"].
 // key: The name of the environment variable to retrieve.
 // def: The default list of strings to return if the environment variable is not set.
 // Returns the parsed list of strings or the default list, and an error if parsing fails.
@@ -154,5 +171,14 @@ func getListItemOrDefault(key string, def []string) ([]string, error) {
 	if v == "" {
 		return def, nil
 	}
-	return strings.Split(v, ","), nil
+	var items []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("invalid list for %s: no item found in %q", key, v)
+	}
+	return items, nil
 }

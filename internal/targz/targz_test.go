@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -238,6 +239,56 @@ func expectMissing(t *testing.T, entries map[string]archiveEntry, name string) {
 	t.Helper()
 	if _, ok := entries[name]; ok {
 		t.Errorf("l'élément %s devrait être absent de l'archive", name)
+	}
+}
+
+func TestTarGzDirectory_SuccessLeavesNoTempFile(t *testing.T) {
+	tempDir := t.TempDir()
+	srcDir := filepath.Join(tempDir, "src")
+	mustMkdir(t, srcDir)
+	mustWriteFile(t, filepath.Join(srcDir, "a.txt"), "a")
+
+	destArchive := filepath.Join(tempDir, "out.tar.gz")
+	if _, err := TarGzDirectory(context.Background(), srcDir, destArchive); err != nil {
+		t.Fatalf("erreur inattendue: %v", err)
+	}
+	if _, err := os.Stat(destArchive); err != nil {
+		t.Errorf("l'archive finale devrait exister: %v", err)
+	}
+	if _, err := os.Stat(destArchive + TempSuffix); !os.IsNotExist(err) {
+		t.Errorf("le fichier temporaire ne devrait plus exister, stat: %v", err)
+	}
+}
+
+func TestTarGzDirectory_FailureLeavesNoArchive(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sockets Unix non disponibles")
+	}
+	tempDir := t.TempDir()
+	srcDir := filepath.Join(tempDir, "src")
+	mustMkdir(t, srcDir)
+	mustWriteFile(t, filepath.Join(srcDir, "a.txt"), "a")
+
+	// archive/tar refuse les sockets : l'archivage échoue après avoir
+	// commencé à écrire, comme un disque plein ou une erreur d'I/O.
+	l, err := net.Listen("unix", filepath.Join(srcDir, "z.sock"))
+	if err != nil {
+		t.Skipf("impossible de créer un socket Unix: %v", err)
+	}
+	defer l.Close()
+
+	destDir := filepath.Join(tempDir, "dest")
+	mustMkdir(t, destDir)
+	destArchive := filepath.Join(destDir, "out.tar.gz")
+	if _, err := TarGzDirectory(context.Background(), srcDir, destArchive); err == nil {
+		t.Fatal("une erreur était attendue")
+	}
+	entries, err := os.ReadDir(destDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("aucun fichier ne doit rester après un échec, trouvé: %v", entries)
 	}
 }
 

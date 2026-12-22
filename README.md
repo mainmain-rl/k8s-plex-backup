@@ -19,7 +19,7 @@ This tool performs a zero-downtime backup of a Plex StatefulSet by:
 1. [Scaling down](/internal/worker/worker.go#RunScaleDown) the StatefulSet to 0 replicas
 2. Creating a compressed [tar.gz archive](/internal/worker/worker.go#RunBackup) of the Plex data directory
 3. [Cleanup the backups](/internal/worker/worker.go#CleanupBackupsByAge) older than the RETENTION_DAYS env variable
-4. [Scaling back up](/internal/worker/worker.go#RunScaleUp) to 1 replica (def func to avoid service restart issues)
+4. [Scaling back up](/internal/worker/worker.go#RunScaleUp) to the replica count it had before the backup (def func to avoid service restart issues). A StatefulSet that was already stopped stays stopped
 
 ## Requirements
 
@@ -38,9 +38,9 @@ Set these environment variables:
 | `SOURCE_DIRECTORY` | Path to the Plex data directory to backup | Required |
 | `DESTINATION_DIRECTORY` | Directory where backup archives will be stored | Required |
 | `SCALE_DOWN_TIMEOUT` | Timeout for scaling down StatefulSet | 5m |
-| `SCALE_UP_TIMEOUT` | Timeout for scaling up StatefulSet | 10m |
-| `RETENTION_DAYS` | Number of days for Cleanup Backup | 14 |
-| `PLEX_EXCLUDED_DIRS` | Excluded Directories or Files for the backup | ["Cache", "Codecs", "Crash Reports"] |
+| `SCALE_UP_TIMEOUT` | Timeout for scaling up StatefulSet, including the wait for the Plex pod to be Ready | 10m |
+| `RETENTION_DAYS` | Number of days for Cleanup Backup (at least 1, the most recent backup is always kept) | 14 |
+| `PLEX_EXCLUDED_DIRS` | Comma-separated names of directories or files to exclude from the backup (matched at any depth, spaces around commas are ignored) | `Cache,Codecs,Crash Reports` |
 | `FLUXCD_OPTION` | Set the Flux reconciliation annotation while Plex is scaled down | false |
 | `ARGOCD_OPTION` | Set the Argo CD skip-reconcile annotation while Plex is scaled down | false |
 
@@ -62,7 +62,11 @@ export DESTINATION_DIRECTORY=/backups
 
 1. **Scale Down**: The StatefulSet is scaled to 0 replicas, stopping the Plex service
 2. **Backup**: A compressed tar.gz archive is created of the source directory with timestamp naming (e.g., `plex_backup_20240101_150405.tar.gz`)
-3. **Scale Up**: The StatefulSet is restored to 1 replica, resuming the Plex service
+3. **Scale Up**: The StatefulSet is restored to its original replica count, resuming the Plex service (it stays at 0 if Plex was stopped before the backup)
+
+## Restore
+
+See [docs/restore.md](docs/restore.md) for a step-by-step restore procedure.
 
 ## Architecture
 
@@ -152,9 +156,13 @@ Releases are automated with [Release Please](https://github.com/googleapis/relea
 
 Images: `ghcr.io/mainmain-rl/k8s-plex-backup`. Pushing a `dev-*` or `dev/*` branch publishes a test image tagged with the branch name.
 
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md). AI coding agents should also read [AGENTS.md](AGENTS.md).
+
 ## Notes
 
-- Files that can't be read due to permission errors are skipped with a warning but you have to managed the [container rights](/manifest/example.yaml#spec.securityContext)
+- Files that can't be read due to permission errors are skipped with a warning but you have to managed the [container rights](/manifest/cronjob.yaml) (`securityContext` of the pod template)
 - The tool uses the in-cluster Kubernetes config when running inside a pod, or falls back to `~/.kube/config`
 - Timeout values can be adjusted via environment variables for different cluster sizes
 - Backup retention days can be adapt with the env variable
