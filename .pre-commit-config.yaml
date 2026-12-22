@@ -28,3 +28,8 @@ repos:
         language: system
         types: [go]
         pass_filenames: false
+      - id: kubeconform
+        name: Validate Kubernetes manifests (kubeconform)
+        entry: kubeconform -strict -summary
+        language: system
+        files: ^manifest/.*\.ya?ml$

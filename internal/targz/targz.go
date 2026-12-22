@@ -11,6 +11,12 @@ import (
 	"path/filepath"
 )
 
+// TempSuffix is appended to the archive name while it is being written. The
+// file is renamed to its final name only once it is complete, so a failed or
+// interrupted backup never leaves a truncated file that looks like a valid
+// backup.
+const TempSuffix = ".tmp"
+
 // TarGzDirectory creates an archive .tar.gz (destFile) of the directory
 // srcDir. It will include all files and subdirectories, preserving the
 // directory structure, except any entry listed in excludeNames: each name
@@ -26,15 +32,44 @@ import (
 // their paths are returned in skippedPaths so the caller can decide
 // whether that's acceptable.
 //
-// The walk stops with an error as soon as ctx is cancelled. Excluded entries are logged too but are not
+// The walk stops with an error as soon as ctx is cancelled.
+//
+// The archive is first written to destFile + TempSuffix, synced to disk,
+// then atomically renamed to destFile. On error the temporary file is
+// removed and destFile is never created. Excluded entries are logged too but are not
 // added to skippedPaths, since they were left out on purpose rather than
 // because of an error.
 func TarGzDirectory(ctx context.Context, srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
+	tmpFile := destFile + TempSuffix
+	skippedPaths, err = writeTarGz(ctx, srcDir, tmpFile, excludeNames...)
+	if err != nil {
+		if rmErr := os.Remove(tmpFile); rmErr != nil && !os.IsNotExist(rmErr) {
+			log.Printf("could not remove incomplete archive %s: %v", tmpFile, rmErr)
+		}
+		return skippedPaths, err
+	}
+	if err := os.Rename(tmpFile, destFile); err != nil {
+		_ = os.Remove(tmpFile)
+		return skippedPaths, fmt.Errorf("error renaming %s to %s: %w", tmpFile, destFile, err)
+	}
+	return skippedPaths, nil
+}
+
+// writeTarGz writes the archive to destFile and flushes it to disk. All
+// writers are closed (and their errors reported) before it returns.
+func writeTarGz(ctx context.Context, srcDir, destFile string, excludeNames ...string) (skippedPaths []string, err error) {
 	out, err := os.Create(destFile)
 	if err != nil {
 		return nil, fmt.Errorf("error creating file %s: %w", destFile, err)
 	}
+	// Deferred calls run in reverse order: tar, then gzip are closed (and
+	// flushed) before the file is synced and closed.
 	defer func() {
+		if err == nil {
+			if serr := out.Sync(); serr != nil {
+				err = fmt.Errorf("error syncing file %s: %w", destFile, serr)
+			}
+		}
 		if cerr := out.Close(); cerr != nil && err == nil {
 			err = fmt.Errorf("error closing file %s: %w", destFile, cerr)
 		}

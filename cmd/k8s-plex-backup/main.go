@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -27,10 +28,10 @@ func main() {
 	)
 }
 
-func run() error {
+func run() (err error) {
 	config, err := config.LoadConfig()
 	if err != nil {
-		log.Fatalf("Error when loading configuration: %s", err)
+		return fmt.Errorf("Error when loading configuration : %w", err) //nolint:all
 	}
 	log.Printf("Starting k8s-plex-backup version %s", Version)
 
@@ -52,30 +53,49 @@ func run() error {
 	// enough for the deferred scale-up to run.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	// Remember the replica count so that it is restored as is after the
+	// backup (and Plex is not started if it was intentionally stopped).
+	originalReplicas, err := k8s.GetReplicas(ctx, config.KubernetesClient, config.Namespace, config.StatefulSetName)
+	if err != nil {
+		return fmt.Errorf("Error when reading the StatefulSet : %w", err) //nolint:all
+	}
+	log.Printf("StatefulSet %s/%s has %d replica(s) before the backup", config.Namespace, config.StatefulSetName, originalReplicas)
+	// Remember the GitOps annotations the user may have set before the
+	// backup, so that scale-up restores them instead of removing them.
+	gitOpsOptions, err := k8s.CaptureGitOpsAnnotations(
+		ctx,
+		config.KubernetesClient,
+		config.Namespace,
+		config.StatefulSetName,
+		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+	)
+	if err != nil {
+		return fmt.Errorf("Error when reading the StatefulSet annotations : %w", err) //nolint:all
+	}
 
-	defer func() {
-		// The scale-up must run even after a shutdown signal, so it gets a
-		// context that is not cancelled with ctx. Its waits are still bounded
-		// by ScaleUpTimeout.
-		if err := worker.RunScaleUp(
+	// The scale-up must run even after a shutdown signal, so it gets a
+	// context that is not cancelled with ctx. Its waits are still bounded
+	// by ScaleUpTimeout.
+	defer restoreAfter(&err, func() error {
+		return worker.RunScaleUp(
 			context.WithoutCancel(ctx),
 			config.KubernetesClient,
 			config.Namespace,
 			config.StatefulSetName,
+			originalReplicas,
 			config.ScaleUpTimeout,
-			k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
-		); err != nil {
-			log.Printf("Error during scale-up : %s", err)
-		}
-	}()
+			gitOpsOptions,
+		)
+	})
 
 	if err := worker.RunScaleDown(
 		ctx,
 		config.KubernetesClient,
 		config.Namespace,
 		config.StatefulSetName,
+		originalReplicas,
 		config.ScaleDownTimeout,
-		k8s.GitOpsOptions{FluxCD: config.FluxCDOption, ArgoCD: config.ArgoCDOption},
+		gitOpsOptions,
 	); err != nil {
 		return fmt.Errorf("Error during scale-down : %w", err) //nolint:all
 	}
@@ -96,4 +116,14 @@ func run() error {
 	}
 
 	return nil
+}
+
+// restoreAfter runs scaleUp and joins its error into *err, so that a failed
+// scale-up always makes the job fail (Plex would otherwise stay down while
+// the CronJob reports success), without hiding an earlier backup error.
+func restoreAfter(err *error, scaleUp func() error) {
+	if scaleUpErr := scaleUp(); scaleUpErr != nil {
+		log.Printf("Error during scale-up : %s", scaleUpErr)
+		*err = errors.Join(*err, fmt.Errorf("error during scale-up: %w", scaleUpErr))
+	}
 }
