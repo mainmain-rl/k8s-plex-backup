@@ -151,7 +151,7 @@ sequenceDiagram
 Releases are automated with [Release Please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org/):
 
 1. Every push to `main` updates a release PR (next version + `CHANGELOG.md`).
-2. Merging that PR starts the [Release workflow](.github/workflows/release.yaml): unit tests, a release candidate image `X.Y.Z-rc.N` (Trivy scan, SBOM, provenance), an end-to-end backup on a kind cluster for amd64 and arm64, and a GitHub pre-release.
+2. Merging that PR starts the [Release workflow](.github/workflows/release.yaml): unit tests, a release candidate image `X.Y.Z-rc.N` (Trivy scan, SBOM, provenance), an end-to-end backup on a kind cluster for amd64 and arm64, and a GitHub pre-release. An issue labelled `release-candidate`, assigned to the repository owner, then asks to test the candidate and links to the workflow run to approve. It closes by itself when the run ends.
 3. After a manual approval on the `production` environment, the **same image digest** is tagged `X.Y.Z`, `X.Y` and `latest`, and the `vX.Y.Z` GitHub Release is created.
 
 Images: `ghcr.io/mainmain-rl/k8s-plex-backup`. Pushing a `dev-*` or `dev/*` branch publishes a test image tagged with the branch name.
